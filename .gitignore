@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Local screenshots / test artifacts
+*.png
+*.jpg
+
+# Local server / OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# WorkBuddy app markers
+.genie
+.workbuddy/

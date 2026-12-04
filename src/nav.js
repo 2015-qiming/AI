@@ -1,0 +1,353 @@
+// Navigation: place search + road-graph routing + turn-by-turn guidance.
+// Pure data module (no three.js) so routing stays cheap and is easy to test.
+// The graph mirrors the *drivable* world: the 27x27 main grid, the north gate
+// taxiway, both flanks around the giant mountain, the satellite city grid and
+// the second airfield taxiway. Every edge follows open road / open ground.
+
+const keyOf = (x, z) => `${x.toFixed(1)},${z.toFixed(1)}`;
+const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+const ICONS = {
+  landmark: '★', airport: '✈', mountain: '▲', city: '▦',
+  building: '⌂', junction: '◇', coord: '◎',
+};
+const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓' };
+
+// ------------------------------------------------------------------ place index
+export function buildPlaces(ctx) {
+  const { layout, city2, airfields, WORLD, interiors = [] } = ctx;
+  const af1 = airfields[0], af2 = airfields[1];
+  const M = WORLD.mountain;
+  const places = [];
+  const add = (id, name, aliases, x, z, kind, weight = 1) => {
+    places.push({ id, name, aliases: aliases || [], x, z, kind, icon: ICONS[kind] || '◆', weight });
+  };
+
+  // Landmarks get a heavy weight so they win over the 784 street junctions.
+  add('downtown', '市中心广场', ['市中心', '中心', '广场', '主城', 'downtown', 'center', 'central', 'plaza', 'shizhongxin', 'neon district'], 0, 0, 'landmark', 100);
+  add('airport1', '第一机场', ['机场', '飞机场', '第一机场', '北机场', 'airport', 'airfield', 'jichang', 'a1'], af1.start.x, af1.z, 'airport', 100);
+  add('mountain', '巨山脚下', ['巨山', '山', '大山', '雪山', 'mountain', 'jushan'], M.x, M.z + M.halfD * 0.82 + 40, 'mountain', 90);
+  add('city2', '山后城', ['山后城市', '第二城市', '卫星城', '后城', 'city2', 'satellite', 'shanhousheng'], city2.cx, city2.cz, 'city', 95);
+  add('airport2', '第二机场', ['第二飞机场', '后山机场', 'airport2', 'airfield2', 'a2'], af2.start.x, af2.z, 'airport', 95);
+
+  // Enterable buildings: route to the door, not the middle of the walls.
+  interiors.forEach((it, i) => {
+    const kind = KIND_NAMES[it.spec.kind] || '建筑';
+    const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
+    if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
+    add(`interior-${i}`, `${kind} ${i + 1}`, names, it.door.x, it.door.z, 'building', 12);
+  });
+
+  // Every street intersection is addressable: "第5大道与第12街路口".
+  const L = layout.roadLines;
+  for (let i = 0; i < L.length; i++) {
+    for (let j = 0; j < L.length; j++) {
+      add(`junction-${i}-${j}`, `第${i + 1}大道与第${j + 1}街路口`,
+        [`路口${i + 1}-${j + 1}`, `junction ${i + 1} ${j + 1}`, `第${i + 1}大道`, `第${j + 1}街`],
+        L[i], L[j], 'junction', 2);
+    }
+  }
+  return places;
+}
+
+// ------------------------------------------------------------------ road graph
+class MinHeap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(item) {
+    const a = this.a; a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p].f <= a[i].f) break;
+      [a[p], a[i]] = [a[i], a[p]]; i = p;
+    }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let s = i;
+        if (l < a.length && a[l].f < a[s].f) s = l;
+        if (r < a.length && a[r].f < a[s].f) s = r;
+        if (s === i) break;
+        [a[s], a[i]] = [a[i], a[s]]; i = s;
+      }
+    }
+    return top;
+  }
+}
+
+export function buildRoadGraph(ctx) {
+  const { layout, city2, airfields, WORLD } = ctx;
+  const af1 = airfields[0], af2 = airfields[1];
+  const nodes = new Map();
+  const addNode = (x, z) => {
+    const k = keyOf(x, z);
+    let n = nodes.get(k);
+    if (!n) { n = { key: k, x, z, edges: [] }; nodes.set(k, n); }
+    return n;
+  };
+  const link = (ax, az, bx, bz) => {
+    const a = addNode(ax, az), b = addNode(bx, bz);
+    if (a.key === b.key) return;
+    const w = dist2D(a, b);
+    a.edges.push({ to: b.key, w });
+    b.edges.push({ to: a.key, w });
+  };
+  const nearestLine = (lines, v) => lines.reduce((best, l) => Math.abs(l - v) < Math.abs(best - v) ? l : best, lines[0]);
+
+  // ---- main 27x27 street grid
+  const L = layout.roadLines;
+  for (let i = 0; i < L.length; i++) {
+    for (let j = 0; j < L.length; j++) {
+      if (i > 0) link(L[i - 1], L[j], L[i], L[j]);
+      if (j > 0) link(L[i], L[j - 1], L[i], L[j]);
+    }
+  }
+
+  // ---- north gate -> first airfield (same geometry as the city wall gap)
+  const taxiFromX = -382, taxiToX = -304;
+  const zAir = af1.z, wallZ = -(layout.half + 6);
+  const crossT = (wallZ - (layout.start + 8)) / (zAir - (layout.start + 8));
+  const gateX = taxiFromX + crossT * (taxiToX - taxiFromX);
+  const gateRoadX = nearestLine(L, taxiFromX);
+  link(gateRoadX, L[0], taxiFromX, layout.start + 8);
+  link(taxiFromX, layout.start + 8, gateX, wallZ);
+  link(gateX, wallZ, taxiToX, zAir);
+  link(taxiToX, zAir, af1.start.x, zAir);
+  link(af1.start.x, zAir, 0, zAir);
+  link(0, zAir, af1.x1 - 30, zAir);
+  // Foot access to the mountain base: branch off the runway, never through the massif.
+  link(0, zAir, WORLD.mountain.x, WORLD.mountain.z + WORLD.mountain.halfD * 0.82 + 40);
+
+  // ---- mountain bypass on both flanks, linking airfield 1 to satellite city
+  const M = WORLD.mountain;
+  const bypassX = M.halfW + 170;
+  const c2SouthZ = city2.cz + Math.max(...city2.roadLines);
+  const c2EastX = city2.cx + Math.max(...city2.roadLines);
+  for (const s of [-1, 1]) {
+    const bx = s * bypassX;
+    const startX = s === 1 ? af1.x1 - 30 : af1.x0 + 30;
+    link(startX, zAir, bx, zAir - 130);
+    link(bx, zAir - 130, bx, M.z);
+    link(bx, M.z, bx, c2SouthZ + 60);
+    link(bx, c2SouthZ + 60, s * c2EastX, c2SouthZ);
+  }
+
+  // ---- satellite city grid
+  const L2x = city2.roadLines.map((l) => city2.cx + l);
+  const L2z = city2.roadLines.map((l) => city2.cz + l);
+  for (let i = 0; i < L2x.length; i++) {
+    for (let j = 0; j < L2z.length; j++) {
+      if (i > 0) link(L2x[i - 1], L2z[j], L2x[i], L2z[j]);
+      if (j > 0) link(L2x[i], L2z[j - 1], L2x[i], L2z[j]);
+    }
+  }
+
+  // ---- second airfield taxiway
+  const n2z = city2.cz + Math.min(...city2.roadLines);
+  // The satellite grid has no road at x=0; snap to its nearest real street or
+  // the taxiway would hang off an isolated node and the airfield be unreachable.
+  const n2x = nearestLine(L2x, 0);
+  const txFrom = af2.x0 - 52, txStart = WORLD.airfield2.taxiStartZ, txTo = af2.x0 + 26;
+  link(n2x, n2z, txFrom, txStart);
+  link(txFrom, txStart, txTo, af2.z);
+  link(txTo, af2.z, af2.start.x, af2.z);
+  link(af2.start.x, af2.z, af2.x1 - 30, af2.z);
+
+  return nodes;
+}
+
+// Drop waypoints that lie on a straight line so the arrow doesn't jitter.
+function smoothPath(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (i > 0 && i < pts.length - 1) {
+      const a = pts[i - 1], b = pts[i + 1];
+      const v1 = { x: p.x - a.x, z: p.z - a.z };
+      const v2 = { x: b.x - p.x, z: b.z - p.z };
+      const l1 = Math.hypot(v1.x, v1.z), l2 = Math.hypot(v2.x, v2.z);
+      if (l1 > 0.01 && l2 > 0.01) {
+        const cross = Math.abs(v1.x * v2.z - v1.z * v2.x) / (l1 * l2);
+        if (cross < 0.015 && (v1.x * v2.x + v1.z * v2.z) > 0) continue;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ navigation
+export class Navigation {
+  constructor(ctx) {
+    this.places = buildPlaces(ctx);
+    this.nodes = buildRoadGraph(ctx);
+    this.route = [];
+    this.destination = null;
+    this.active = false;
+    this.arrived = false;
+    this.wpIndex = 0;
+    this.remain = 0;
+    this.guidance = null;
+  }
+
+  search(query, limit = 7) {
+    const q = String(query || '').trim().toLowerCase().replace(/\s+/g, '');
+    // Coordinates are a destination too: "120,-340".
+    const m = q.match(/^(-?\d+(?:\.\d+)?)[,，\s]+(-?\d+(?:\.\d+)?)$/);
+    if (m) {
+      const x = +m[1], z = +m[2];
+      return [{ id: 'coord', name: `坐标 ${x}, ${z}`, aliases: [], x, z, kind: 'coord', icon: ICONS.coord, weight: 1 }];
+    }
+    if (!q) {
+      return this.places.filter((p) => p.weight >= 90).slice(0, limit);
+    }
+    const scored = [];
+    for (const p of this.places) {
+      let score = 0;
+      const name = p.name.toLowerCase().replace(/\s+/g, '');
+      if (name === q) score = 1000;
+      else if (name.includes(q)) score = 500;
+      for (const alias of p.aliases) {
+        const a = String(alias).toLowerCase().replace(/\s+/g, '');
+        if (a === q) score = Math.max(score, 420);
+        else if (a.includes(q)) score = Math.max(score, 210);
+      }
+      if (score) scored.push({ p, score: score + (p.weight || 0) });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map((o) => o.p);
+  }
+
+  nearestNode(pos) {
+    let best = null, bd = Infinity;
+    for (const n of this.nodes.values()) {
+      const d = (n.x - pos.x) ** 2 + (n.z - pos.z) ** 2;
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  findPath(startKey, endKey) {
+    if (startKey === endKey) return [startKey];
+    const end = this.nodes.get(endKey);
+    if (!end) return null;
+    const heap = new MinHeap();
+    const g = new Map([[startKey, 0]]);
+    const came = new Map();
+    const closed = new Set();
+    heap.push({ key: startKey, f: dist2D(this.nodes.get(startKey), end) });
+    while (heap.size) {
+      const cur = heap.pop();
+      if (cur.key === endKey) {
+        const path = [cur.key];
+        let k = cur.key;
+        while (came.has(k)) { k = came.get(k); path.push(k); }
+        return path.reverse();
+      }
+      if (closed.has(cur.key)) continue;
+      closed.add(cur.key);
+      const node = this.nodes.get(cur.key);
+      for (const e of node.edges) {
+        if (closed.has(e.to)) continue;
+        const ng = (g.get(cur.key) ?? Infinity) + e.w;
+        if (ng < (g.get(e.to) ?? Infinity)) {
+          g.set(e.to, ng);
+          came.set(e.to, cur.key);
+          heap.push({ key: e.to, f: ng + dist2D(this.nodes.get(e.to), end) });
+        }
+      }
+    }
+    return null;
+  }
+
+  navigateTo(place, from) {
+    if (!place || !from) return false;
+    const s = this.nearestNode(from);
+    const e = this.nearestNode(place);
+    const keys = this.findPath(s.key, e.key);
+    if (!keys) return false;
+    const pts = keys.map((k) => { const n = this.nodes.get(k); return { x: n.x, z: n.z }; });
+    this.route = smoothPath([{ x: from.x, z: from.z }, ...pts, { x: place.x, z: place.z }]);
+    this.destination = { x: place.x, z: place.z, name: place.name, icon: place.icon || '◆' };
+    this.active = true;
+    this.arrived = false;
+    this.wpIndex = 1;
+    this.recalcRemain(from);
+    this.guidance = null;
+    return true;
+  }
+
+  recalcRemain(pos) {
+    let r = 0;
+    if (this.wpIndex < this.route.length) r += dist2D(pos, this.route[this.wpIndex]);
+    for (let i = this.wpIndex + 1; i < this.route.length; i++) r += dist2D(this.route[i - 1], this.route[i]);
+    this.remain = r;
+  }
+
+  turnAngleAt(i) {
+    if (i <= 0 || i >= this.route.length - 1) return 0;
+    const a = this.route[i - 1], b = this.route[i], c = this.route[i + 1];
+    const v1 = { x: b.x - a.x, z: b.z - a.z };
+    const v2 = { x: c.x - b.x, z: c.z - b.z };
+    const l1 = Math.hypot(v1.x, v1.z), l2 = Math.hypot(v2.x, v2.z);
+    if (l1 < 0.01 || l2 < 0.01) return 0;
+    const dot = (v1.x * v2.x + v1.z * v2.z) / (l1 * l2);
+    return Math.acos(Math.max(-1, Math.min(1, dot)));
+  }
+
+  // Called every frame. `yaw` is the camera yaw used by the minimap:
+  // screen-forward is (-sin(yaw), -cos(yaw)), screen-right is (cos(yaw), -sin(yaw)).
+  update(pos, yaw) {
+    if (!this.active || !this.destination) return null;
+    if (dist2D(pos, this.destination) < 22) {
+      this.arrived = true;
+      this.remain = 0;
+      this.guidance = {
+        arrived: true, distance: 0, turn: 'arrive', icon: '✓',
+        text: `已到达 ${this.destination.name}`, sub: '导航结束 · 按 N 可设置新目的地',
+        waypoint: this.destination, name: this.destination.name,
+      };
+      return this.guidance;
+    }
+    this.arrived = false;
+    while (this.wpIndex < this.route.length - 1 && dist2D(pos, this.route[this.wpIndex]) < 14) this.wpIndex++;
+    const wp = this.route[Math.min(this.wpIndex, this.route.length - 1)];
+
+    // Find the next real bend and steer toward it (not toward the next micro-node).
+    let turnIdx = this.wpIndex;
+    for (let i = this.wpIndex + 1; i < this.route.length; i++) {
+      if (this.turnAngleAt(i) > 0.45) { turnIdx = i; break; }
+    }
+    const target = this.route[Math.min(turnIdx, this.route.length - 1)];
+    const dx = target.x - pos.x, dz = target.z - pos.z;
+    const f = dx * -Math.sin(yaw) + dz * -Math.cos(yaw);
+    const r = dx * Math.cos(yaw) + dz * -Math.sin(yaw);
+    const ang = Math.atan2(r, f);
+    const turn = Math.abs(ang) < 0.38 ? 'straight' : (ang > 0 ? 'right' : 'left');
+    const icon = turn === 'straight' ? '↑' : (turn === 'right' ? '↱' : '↰');
+    const turnText = turn === 'straight' ? '直行' : (turn === 'right' ? '右转' : '左转');
+    const toTurn = Math.round(dist2D(pos, target));
+    this.recalcRemain(pos);
+    this.guidance = {
+      arrived: false, distance: Math.round(this.remain), turn, icon,
+      text: `${turnText} · 前往 ${this.destination.name}`,
+      sub: `${toTurn} 米后${turnText} · 全程剩余 ${Math.round(this.remain)} 米`,
+      waypoint: wp, name: this.destination.name,
+    };
+    return this.guidance;
+  }
+
+  cancel() {
+    this.active = false;
+    this.destination = null;
+    this.route = [];
+    this.guidance = null;
+    this.wpIndex = 0;
+    this.remain = 0;
+  }
+}

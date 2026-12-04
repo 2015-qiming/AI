@@ -1,0 +1,10 @@
+{
+  "name": "neon-district-openworld",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NEON DISTRICT - a browser open-world game with Three.js (bundled locally, zero runtime dependencies).",
+  "scripts": {
+    "start": "node serve.mjs"
+  }
+}
