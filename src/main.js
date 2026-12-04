@@ -14,6 +14,7 @@ import { NetClient } from './net.js';
 import { Aircraft, createAirfield } from './aircraft.js';
 import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
+import { planTowers, createTower } from './towers.js';
 import { WORLD, createMountain, createSatelliteCity } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
@@ -143,8 +144,14 @@ export async function boot() {
   const R = mulberry32(20261128);
   // Pick enterable building footprints first so the city leaves those lots free.
   const interiorSpecs = planInteriors(layout, R, 6);
+  // Downtown skyscrapers occupy the central blocks. Plan them next, then drop any
+  // ordinary interior whose footprint would collide with a tower.
+  const towerSpecs = planTowers(layout, R, 5);
+  const towerOverlap = (a, s) => a.x0 < s.x1 && a.x1 > s.x0 && a.z0 < s.z1 && a.z1 > s.z0;
+  const keptInteriors = interiorSpecs.filter((s) => !towerSpecs.some((t) => towerOverlap(s, t)));
+  const allFootprints = [...keptInteriors, ...towerSpecs];
   const city = createCity(scene, layout, R, {
-    interiors: interiorSpecs,
+    interiors: allFootprints,
     onProgress: (p) => setProgress(0.25 + p * 0.55, '搭建建筑…'),
   });
   const colliders = city.colliders;
@@ -175,7 +182,11 @@ export async function boot() {
 
   setProgress(0.66, '布置室内空间…');
   await frame();
-  const interiors = interiorSpecs.map((spec) => createInterior(scene, spec));
+  const interiors = [
+    ...keptInteriors.map((spec) => createInterior(scene, spec)),
+    ...towerSpecs.map((spec) => createTower(scene, spec)),
+  ];
+  const towers = interiors.filter((it) => it.isTower);
   // standing-inside test for the player, used for the door prompt and to swap the
   // active collision set
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -191,6 +202,17 @@ export async function boot() {
         const d = Math.hypot(p.x - bed.position.x, p.z - bed.position.z);
         if (d < bestD) { bestD = d; best = { bed, interior: it }; }
       }
+    }
+    return best;
+  };
+  // nearest lift call button / roof exit inside a tower, within `range`
+  const nearElevator = (p, range = 3.2) => {
+    let best = null, bestD = range;
+    for (const it of towers) {
+      const onDeck = state.floorY > 0.5;
+      const spot = onDeck ? it.roofSpot : it.elevator;
+      const d = Math.hypot(p.x - spot.x, p.z - spot.z);
+      if (d < bestD) { bestD = d; best = it; }
     }
     return best;
   };
@@ -265,6 +287,8 @@ export async function boot() {
   player.reset(startX, startZ, 0);
   // Inside a building the floor is the interior slab; outside it is street level.
   player.floorY = (x, z) => {
+    // On a tower's roof deck the floor is the deck height, not the street.
+    if (state.floorY > 0.5) return state.floorY;
     const it = insideAny({ x, z });
     return it ? 0.12 : 0;
   };
@@ -284,6 +308,8 @@ export async function boot() {
     } else if (state.interior) {
       state.interior = null;
       player.colliders = colliders;
+      // left the tower footprint while up on the deck: drop back to street level
+      if (state.floorY > 0.5) state.floorY = 0;
     }
   }
 
@@ -332,6 +358,7 @@ export async function boot() {
     viewMode: 'third',     // 'third' | 'first' — also used inside cars/planes
     lookOffset: 0,         // head turn while driving in first person
     interior: null,        // currently entered interior, or null when outside
+    floorY: 0,             // >0 while standing on a tower's observation deck
     currentCar: null,
     yaw: Math.PI,          // camera orbit yaw (start looking down +Z? -> toward road)
     pitch: 0.28,
@@ -384,6 +411,9 @@ export async function boot() {
     police.clear();
     cops.clear();
     reports.clear();
+    state.floorY = 0;
+    state.interior = null;
+    player.colliders = colliders;
     hud.toast(`${reason} · 已送回起点${taken > 0 ? ` · 赃款 $${taken} 被没收` : ''}`, 'bad', 3200);
   }
 
@@ -406,6 +436,7 @@ export async function boot() {
       state.hp = 100;
       state.wanted = 0;
       state.wantedTimer = 0;
+      state.floorY = 0;
       // wake up standing beside the bed, next morning
       player.position.set(bed.position.x, player.floorY ? player.floorY(bed.position.x, bed.position.z) : 0, bed.position.z);
       player.velocity.set(0, 0, 0);
@@ -901,6 +932,31 @@ export async function boot() {
   }
 
   // ------------------------------------------------------------------ enter/exit
+  // Ride a downtown tower's lift between the ground-floor lobby and the roof
+  // observation deck. Teleport is deliberate: the tower is one footprint, so a
+  // vertical shaft would need a full floor-indexed collision system. `state.floorY`
+  // remembers which level the player is on (0 = lobby, deckY = rooftop).
+  function rideElevator(tower) {
+    if (!tower || !tower.isTower) return;
+    if (state.floorY > 0.5) {
+      // going down to the lobby
+      state.floorY = 0;
+      player.position.set(tower.elevator.x, 0.12, tower.elevator.z + 1.2);
+      player.velocity.set(0, 0, 0);
+      state.interior = tower;
+      player.colliders = tower.solids;
+      hud.toast(`回到 ${tower.name} 大堂`);
+    } else {
+      // going up to the observation deck
+      state.floorY = tower.deckY;
+      player.position.set(tower.roofSpot.x, tower.deckY, tower.roofSpot.z + 1.6);
+      player.velocity.set(0, 0, 0);
+      state.interior = tower;
+      player.colliders = tower.solids;
+      hud.toast(`抵达 ${tower.name} 观景台 · ${Math.round(tower.deckY)} 米`, 'gold', 2600);
+    }
+  }
+
   function tryToggleVehicle() {
     if (state.mode === 'flying') {
       const plane = state.currentCar;
@@ -1595,10 +1651,13 @@ export async function boot() {
       npcMgr.update(dt, player.position);
       reports.update(dt);
 
-      // interact: sleeping in a bed takes priority over NPC conversation
+      // interact: lift / sleeping in a bed take priority over NPC conversation
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
+        const lift = nearElevator(player.position, 3.2);
         const nb = nearBed(player.position, 2.6);
-        if (nb) {
+        if (lift && state.interior && state.interior.isTower) {
+          rideElevator(lift);
+        } else if (nb && state.floorY <= 0.5) {
           sleepInBed(nb.bed);
         } else {
           const npc = npcMgr.nearest(player.position, 4.5);
@@ -1774,9 +1833,16 @@ export async function boot() {
         const nb = nearBed(player.position, 2.6);
         const npc = npcMgr.nearest(player.position, 4.5);
         const doorBld = nearDoor(player.position, 4.0);
+        const lift = nearElevator(player.position, 3.2);
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
-        if (nb) {
+        if (lift && state.interior && state.interior.isTower) {
+          setPrompt(state.floorY > 0.5
+            ? `<kbd>E</kbd> 乘电梯下楼 · ${state.interior.name}`
+            : `<kbd>E</kbd> 乘电梯上观景台 · ${state.interior.name}`);
+        } else if (nb && state.floorY <= 0.5) {
           setPrompt(`<kbd>E</kbd> 睡觉 · 恢复生命并跳到早晨`);
+        } else if (state.floorY > 0.5) {
+          setPrompt(`观景台 · <kbd>E</kbd> 在电梯处下楼`);
         } else if (rt && rt.type === 'shop') {
           setPrompt(`<kbd>R</kbd> 抢劫收银台 · $${state.interior.register.cash}`);
         } else if (npc) {
@@ -1868,6 +1934,7 @@ export async function boot() {
   window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
+    towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }
@@ -1892,7 +1959,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));

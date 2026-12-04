@@ -41,7 +41,7 @@ export class TouchControls {
         <button class="tc-btn" data-tap="view">视角</button>
         <button class="tc-btn tc-rob" data-tap="rob">抢劫</button>
         <button class="tc-btn" data-tap="report">报警</button>
-        <button class="tc-btn" data-tap="interact">交谈</button>
+        <button class="tc-btn" data-tap="interact">交互/E</button>
         <button class="tc-btn" data-tap="weapon">换枪</button>
         <button class="tc-btn tc-sprint" data-hold="sprint">疾跑</button>
         <button class="tc-btn" data-hold="brake">手刹</button>
