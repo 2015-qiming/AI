@@ -13,7 +13,216 @@ const LOBBY_H = 7.2;          // ground-floor lobby ceiling height
 const T = 0.55;               // wall thickness
 const DOOR_W = 3.2;
 const DOOR_H = 4.0;
-const RAIL_H = 1.5;
+const RAIL_H = 0.8; // low guardrail: keeps players on the deck without blocking the view
+
+// Every level of a 20-storey landmark has its own programme and colour scheme.
+// The names are also shown in the lift panel so players know what awaits them.
+export const FLOOR_THEMES = [
+  { name: '大堂',       kind: 'lobby',       main: 0x5d7388, accent: 0x7ef0ff },
+  { name: '咖啡厅',     kind: 'cafe',        main: 0x8a5c3c, accent: 0xffcf7a },
+  { name: '中餐厅',     kind: 'dining',      main: 0x9d3b3b, accent: 0xff8a6a },
+  { name: '健身中心',   kind: 'gym',         main: 0x3e6b7a, accent: 0x66e0ff },
+  { name: '空中泳池',   kind: 'pool',        main: 0x2a7fa8, accent: 0x7ff0ff },
+  { name: '会议中心',   kind: 'meeting',     main: 0x4d5a86, accent: 0xa8c8ff },
+  { name: '联合办公',   kind: 'office',      main: 0x596f7c, accent: 0x9ee6ff },
+  { name: '图书馆',     kind: 'library',     main: 0x6b5a45, accent: 0xffd79a },
+  { name: '艺术画廊',   kind: 'gallery',     main: 0x7a5b86, accent: 0xffa8e6 },
+  { name: '放映厅',     kind: 'theatre',     main: 0x332b4d, accent: 0xd18cff },
+  { name: '交易大厅',   kind: 'trading',     main: 0x2f6d5b, accent: 0x7dffc2 },
+  { name: '数据中心',   kind: 'server',      main: 0x273a4a, accent: 0x4de8ff },
+  { name: '酒店客房',   kind: 'hotel',       main: 0x6b5566, accent: 0xffb6d8 },
+  { name: '水疗中心',   kind: 'spa',         main: 0x4a7f74, accent: 0x9effd8 },
+  { name: '儿童乐园',   kind: 'kids',        main: 0xb06a3a, accent: 0xffd24d },
+  { name: '空中花园',   kind: 'garden',      main: 0x2f7a4a, accent: 0x9dff8a },
+  { name: '科技实验室', kind: 'lab',         main: 0x3d5b8c, accent: 0x8ab4ff },
+  { name: '观景餐厅',   kind: 'skybar',      main: 0x8a4b5c, accent: 0xff9fc2 },
+  { name: '贵宾休息室', kind: 'lounge',      main: 0x6a5b3d, accent: 0xffd98a },
+  { name: '星空酒廊',   kind: 'lounge',      main: 0x5b4b7a, accent: 0xc7a8ff },
+  { name: '顶层观景台', kind: 'observation', main: 0x41627f, accent: 0x7ef0ff },
+];
+
+// Index 0 is the street-level lobby; floors 1..20 use entries 1..20.
+export const themeForFloor = (n) => FLOOR_THEMES[Math.max(1, Math.min(FLOOR_THEMES.length - 1, n))];
+
+// All furniture for a whole tower is drawn in two instanced meshes (solid +
+// glowing parts). That keeps 20 individually decorated floors cheap even on a
+// phone: no extra draw call per prop, and one shared unit-box geometry.
+export class FloorDecorator {
+  constructor(group) {
+    this.group = group;
+    this.solid = [];
+    this.glow = [];
+  }
+  box(bw, bh, bd, x, y, z, color) {
+    this.solid.push({ bw, bh, bd, x, y, z, color });
+  }
+  glowBox(bw, bh, bd, x, y, z, color) {
+    this.glow.push({ bw, bh, bd, x, y, z, color });
+  }
+  flush() {
+    const batches = [
+      [this.solid, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.15 })],
+      [this.glow, new THREE.MeshBasicMaterial({ color: 0xffffff })],
+    ];
+    let count = 0;
+    for (const [items, material] of batches) {
+      if (!items.length) continue;
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, items.length);
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      items.forEach((b, i) => {
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, color.setHex(b.color));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      this.group.add(mesh);
+      count += items.length;
+    }
+    return count;
+  }
+}
+
+// Populate one floor with a themed interior. `decorator` batches the visuals,
+// `addSolid` registers the few large pieces that should stop the player.
+export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSolid, theme }) {
+  const t = theme || themeForFloor(n);
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const halfW = Math.max(3, (x1 - x0) / 2 - 2.4);
+  const halfD = Math.max(3, (z1 - z0) / 2 - 2.4);
+  const at = (u, v) => ({ x: cx + u * halfW, z: cz + v * halfD });
+  // Keep the lift exit and the teleport spot clear on every level.
+  const clear = (x, z, pad = 2.4) =>
+    Math.hypot(x - elevator.x, z - elevator.z) > pad &&
+    Math.hypot(x - cx, z - (cz + 1.6)) > pad;
+  const put = (w, h, d, x, z, color = t.main, solid = true) => {
+    if (!clear(x, z, Math.max(w, d) / 2 + 1.4)) return;
+    decorator.box(w, h, d, x, y + h / 2, z, color);
+    if (solid) addSolid(x - w / 2, z - d / 2, x + w / 2, z + d / 2, y, h);
+  };
+  const glow = (w, d, x, z, color = t.accent) => {
+    decorator.glowBox(w, 0.08, d, x, y + 0.07, z, color);
+  };
+
+  // A per-floor ceiling light frame and a low divider give each level a room,
+  // not just an empty slab inside the tower.
+  glow(x1 - x0 - 3.2, 0.5, cx, z0 + 1.9, t.accent);
+  glow(x1 - x0 - 3.2, 0.5, cx, z1 - 1.9, t.accent);
+  glow(0.5, z1 - z0 - 3.2, x0 + 1.9, cz, t.accent);
+  glow(0.5, z1 - z0 - 3.2, x1 - 1.9, cz, t.accent);
+  put(halfW * 1.4, 1.5, 0.32, cx, z0 + 2.6, t.main, true);
+
+  const slots = [
+    [-0.62, -0.6], [0.62, -0.6], [-0.62, 0.62], [0.62, 0.62],
+    [-0.62, 0], [0.62, 0], [0, -0.62],
+  ];
+  const forSlots = (fn) => slots.forEach(([u, v]) => { const p = at(u, v); fn(p.x, p.z); });
+
+  switch (t.kind) {
+    case 'cafe':
+    case 'dining':
+    case 'skybar': {
+      forSlots((x, z) => {
+        put(3.0, 0.95, 3.0, x, z, t.main);
+        put(3.4, 0.08, 3.4, x, z, t.accent, false);
+        for (const s of [-1, 1]) put(0.8, 0.85, 0.8, x + s * 2.0, z, t.main, false);
+      });
+      put(6, 1.2, 1.5, cx, z0 + 4.2, t.accent, true);
+      break;
+    }
+    case 'gym':
+    case 'kids': {
+      forSlots((x, z) => {
+        put(4.2, 0.32, 1.6, x, z, t.main);
+        put(0.4, 2.2, 0.4, x - 1.6, z, t.accent, false);
+        put(0.4, 2.2, 0.4, x + 1.6, z, t.accent, false);
+      });
+      glow(8, 8, cx, cz - 1, t.accent);
+      break;
+    }
+    case 'pool':
+    case 'spa': {
+      glow(halfW * 1.5, halfD * 1.2, cx, cz - 0.8, t.accent);
+      for (const s of [-1, 1]) {
+        put(2.4, 0.5, 5.5, cx + s * halfW * 0.72, cz, t.main);
+        put(1.8, 0.16, 2.6, cx + s * halfW * 0.72, cz + 4, t.accent, false);
+      }
+      break;
+    }
+    case 'meeting':
+    case 'office':
+    case 'trading': {
+      forSlots((x, z) => {
+        put(4.6, 0.85, 2.0, x, z, t.main);
+        put(2.4, 0.06, 1.4, x, z, t.accent, false);
+        for (const s of [-1, 1]) put(0.9, 1.0, 0.9, x + s * 3.0, z, t.main, false);
+      });
+      // wall of live screens for the trading floor
+      if (t.kind === 'trading') {
+        for (let i = -2; i <= 2; i++) decorator.glowBox(3.2, 2.1, 0.1, cx + i * 4.0, y + 3.4, z0 + 1.4, t.accent);
+      }
+      break;
+    }
+    case 'library':
+    case 'gallery':
+    case 'server': {
+      forSlots((x, z) => {
+        for (let i = 0; i < 3; i++) {
+          put(4.6, 2.6 - i * 0.2, 0.7, x, z - 1.2 + i * 1.2, t.main);
+          glow(3.8, 0.12, x, z - 0.8 + i * 1.2, t.accent);
+        }
+      });
+      break;
+    }
+    case 'theatre': {
+      for (let row = 0; row < 4; row++) {
+        for (const s of [-1, 1]) put(4.0, 0.7, 1.2, cx + s * halfW * 0.45, cz - 5 + row * 2.6, t.main, row < 2);
+      }
+      put(halfW * 1.2, 0.3, 2.0, cx, z0 + 4.0, t.accent, true);
+      glow(halfW * 1.3, 2.4, cx, z0 + 2.4, t.accent);
+      break;
+    }
+    case 'hotel':
+    case 'lounge': {
+      forSlots((x, z) => {
+        put(3.4, 0.55, 2.6, x, z, t.main);
+        put(2.8, 0.9, 0.35, x, z - 1.2, t.main, false);
+        put(1.8, 0.12, 1.2, x + 1.0, z, t.accent, false);
+      });
+      break;
+    }
+    case 'garden': {
+      forSlots((x, z) => {
+        decorator.box(2.0, 0.8, 2.0, x, y + 0.4, z, 0x8a5a3c);
+        const leaf = decorator.box(3.2, 2.4, 3.2, x, y + 2.0, z, t.main);
+        void leaf;
+        glow(3.6, 3.6, x, z, t.accent);
+      });
+      break;
+    }
+    case 'lab': {
+      forSlots((x, z) => {
+        put(3.8, 1.0, 2.2, x, z, t.main);
+        put(2.2, 0.08, 1.4, x, z, t.accent, false);
+        put(0.5, 2.4, 0.5, x + 1.8, z - 0.8, t.accent, false);
+      });
+      break;
+    }
+    case 'observation': {
+      // top deck stays open: just a few viewing telescopes and the lit parapet
+      for (const s of [-1, 1]) {
+        put(0.9, 1.3, 0.9, cx + s * halfW * 0.62, cz - 2, t.main);
+        put(0.6, 0.5, 1.6, cx, cz + s * halfD * 0.62, t.accent, false);
+      }
+      break;
+    }
+    default: {
+      forSlots((x, z) => put(2.8, 0.9, 2.8, x, z, t.main));
+    }
+  }
+}
 
 // ------------------------------------------------------------------ materials
 const _m = {};
@@ -43,7 +252,7 @@ function mats() {
   return _m;
 }
 
-function labelTexture(text, sub) {
+export function labelTexture(text, sub) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 160;
   const g = c.getContext('2d');
@@ -79,13 +288,14 @@ export function planLandmarks(layout, R, occupied = [], count = 3) {
     Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz));
   const specs = [];
   const used = [];
+  const gap = 60; // spread the three 888 m towers across the downtown skyline
   for (const b of blocks) {
     if (specs.length >= count) break;
     const w = 46 + R() * 6, d = 44 + R() * 6;
     const cx = b.cx, cz = b.cz;
     const foot = { x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2 };
     if (occupied.some((o) => overlap(foot, o)) || used.some((o) => overlap(foot, o))) continue;
-    used.push(foot);
+    used.push({ x0: foot.x0 - gap, x1: foot.x1 + gap, z0: foot.z0 - gap, z1: foot.z1 + gap });
     specs.push({
       ...foot,
       height: LANDMARK_HEIGHT,
@@ -251,8 +461,9 @@ export function createLandmark(scene, spec) {
   box(2.0, 3.4, 0.18, M.glass, elevator.x, 1.7, z0 + T + 0.22);
   box(0.35, 0.55, 0.12, M.signGlow, elevator.x + 2.2, 1.4, z0 + T + 0.16);
 
-  // ---- 19 walkable observation floors above the lobby (floor 20 = top deck)
+  // ---- 19 individually decorated floors above the lobby + the top deck
   const floors = [];
+  const decorator = new FloorDecorator(group);
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, height);
     floors.push(n);
@@ -272,6 +483,10 @@ export function createLandmark(scene, spec) {
     addSolid(x1 - 0.8 - rT, z0, x1, z1, ry0, ry1);
     // glowing lift exit marker on this floor
     box(2.6, 0.06, 2.6, M.signGlow, elevator.x, y + 0.05, cz);
+    const theme = themeForFloor(n);
+    decorateFloor({
+      n, y, x0, x1, z0, z1, elevator, decorator, addSolid, theme,
+    });
   }
 
   // ---- top observation deck (floor 20): bright plate + perimeter railing
@@ -286,6 +501,11 @@ export function createLandmark(scene, spec) {
   addSolid(x0, z0, x0 + railT, z1, deckY, deckY + RAIL_H);
   addSolid(x1 - railT, z0, x1, z1, deckY, deckY + RAIL_H);
   box(3.2, 0.1, 3.2, M.signGlow, elevator.x, deckY + 0.02, cz);
+  decorateFloor({
+    n: total, y: deckY, x0, x1, z0, z1, elevator, decorator, addSolid,
+    theme: themeForFloor(total),
+  });
+  const decorCount = decorator.flush();
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
@@ -302,6 +522,8 @@ export function createLandmark(scene, spec) {
     name: spec.name,
     height, totalFloors: total, deckY, railH: RAIL_H,
     floors,
+    floorThemes: FLOOR_THEMES.slice(1, total + 1),
+    decorCount,
     floorY: (n) => floorHeight(n, total, height),
     elevator,                 // lobby position to stand at to call the lift
     roofSpot: spotAt(total),  // same xz as the lift, on the top deck

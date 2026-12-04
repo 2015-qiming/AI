@@ -1,5 +1,5 @@
 // Regression test for the 888 m / 20-floor landmarks ("中心大厦"):
-//   1. a few landmarks exist, 888 m tall, 20 floors, clustered downtown.
+//   1. a few landmarks exist, 888 m tall, 20 floors, spread across downtown.
 //   2. each has a walk-in lobby (door / outside / inside / solids / contains).
 //   3. the lift opens a floor panel and goToFloor(n) teleports to any of the
 //      20 observation levels (state.floorY = that level's height), collisions

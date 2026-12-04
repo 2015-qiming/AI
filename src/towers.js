@@ -61,17 +61,23 @@ function labelTexture(text) {
 // Pick the 5 blocks closest to the city centre (0,0). They form a tight cluster
 // of towers that reads as a downtown skyline from anywhere in the city.
 export function planTowers(layout, R, count = 5) {
+  const overlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
   const blocks = layout.blockRects.slice().sort((a, b) =>
     Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz));
   const specs = [];
+  const used = [];
+  const gap = 60; // keep a couple of blocks of open ground between skyscrapers
   for (const b of blocks) {
     if (specs.length >= count) break;
     const w = 42 + R() * 6, d = 40 + R() * 6;
     const cx = b.cx, cz = b.cz;
     const x0 = cx - w / 2, x1 = cx + w / 2;
     const z0 = cz - d / 2, z1 = cz + d / 2;
+    const foot = { x0, z0, x1, z1 };
+    if (used.some((u) => overlap(foot, u))) continue;
+    used.push({ x0: x0 - gap, x1: x1 + gap, z0: z0 - gap, z1: z1 + gap });
     specs.push({
-      x0, z0, x1, z1,
+      ...foot,
       height: 92 + Math.floor(R() * 58),   // 92–150 m skyscrapers
       kind: 'tower', isTower: true,
       name: TOWER_NAMES[specs.length % TOWER_NAMES.length],
@@ -235,7 +241,7 @@ export function createTower(scene, spec) {
 
   // ---- rooftop observation deck: bright deck plate + perimeter railing
   // (railings are the only raised colliders; they stop the player walking off)
-  const railH = 1.6;
+  const railH = 0.85; // low guardrail: safe collision, unobstructed skyline view
   box(w - 1.4, 0.12, d - 1.4, M.floor, cx, deckY - 0.05, cz);
   const railT = 0.35;
   box(w, railH, railT, M.metal, cx, deckY + railH / 2, z0 + railT / 2);

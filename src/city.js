@@ -20,6 +20,10 @@ export const CITY = {
   road: 20,           // road width
 };
 
+// Ordinary (non-landmark) buildings are 65% taller than the original skyline.
+// Showcase towers / 1:1 landmarks keep their real-world proportions.
+export const BUILDING_HEIGHT_SCALE = 1.65;
+
 export function computeLayout() {
   const { blocks, block, road } = CITY;
   const pitch = block + road;
@@ -322,7 +326,7 @@ export function createCity(scene, layout, R, opts = {}) {
       const towerChance = Math.max(0, 0.72 - distCenter * 0.95);
       const isTower = R() < towerChance;
       const base = 9 + R() * 12;
-      const h = isTower ? base + 28 + R() * 60 : base + R() * 8;
+      const h = (isTower ? base + 28 + R() * 60 : base + R() * 8) * BUILDING_HEIGHT_SCALE;
       addBuilding(group, lot, h, {
         R, facadeMats, windowMat, windowMatOff, roofMat, litPalette,
         buildings, colliders, far, list: far ? farList : buildList,
@@ -436,8 +440,9 @@ function addBuilding(parent, lot, height, ctx) {
   // main volume
   collect(list, BOX, mat, cx, height / 2 + 0.22, cz, w, height, d, 0, cast);
 
-  // setback roof block for towers
-  if (height > 34 && R() < 0.55) {
+  // setback roof block for towers (threshold scales with the height boost so
+  // low-rise blocks keep their original silhouette)
+  if (height > 34 * BUILDING_HEIGHT_SCALE && R() < 0.55) {
     const rw = w * (0.45 + R() * 0.3), rd = d * (0.45 + R() * 0.3);
     const rh = 4 + R() * 9;
     collect(list, BOX, mat, cx, height + rh / 2 + 0.22, cz, rw, rh, rd, 0, cast);
@@ -445,7 +450,7 @@ function addBuilding(parent, lot, height, ctx) {
   }
 
   // rooftop clutter on mid-rise
-  if (height <= 34 && R() < 0.7) {
+  if (height <= 34 * BUILDING_HEIGHT_SCALE && R() < 0.7) {
     const n = 1 + Math.floor(R() * 2);
     for (let i = 0; i < n; i++) {
       const bw = 1.6 + R() * 2.4, bh = 0.8 + R() * 1.6, bd = 1.6 + R() * 2.4;
@@ -546,7 +551,7 @@ const ROOF_MATS = [0x7a3b2e, 0x3d4a5c, 0x5c3a24, 0x4a2f52];
 
 function addHouse(parent, cx, cz, w, d, R, mats, colliders, buildings) {
   const list = mats.list;
-  const h = 3.4 + R() * 1.4;
+  const h = (3.4 + R() * 1.4) * BUILDING_HEIGHT_SCALE;
   const wall = mats.wallMats[Math.floor(R() * mats.wallMats.length)];
   collect(list, BOX, wall, cx, h / 2 + 0.22, cz, w, h, d, 0, true);
   // hip roof (cone with 4 sides, scaled to cover the footprint)

@@ -75,9 +75,53 @@ export function createAirfield(scene, layout, opts = {}) {
   top.position.set(x0 - 60, 59, z);
   group.add(top);
 
+  // ---- airfield floodlights ------------------------------------------------
+  // Self-lit lamp heads stay visible in daylight; a handful of real point
+  // lights provide a warm pool of light around both runways at night.
+  // main.js drives `intensity` from day/night via userData.day + userData.night.
+  const lampHousing = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.55, metalness: 0.55 });
+  const lampFace = new THREE.MeshBasicMaterial({ color: 0xfff3d2 });
+  const lights = [];
+  const addLight = (color, day, night, distance, px, py, pz) => {
+    const l = new THREE.PointLight(color, day, distance, 2);
+    l.position.set(px, py, pz);
+    l.userData.day = day;
+    l.userData.night = night;
+    group.add(l);
+    lights.push(l);
+    return l;
+  };
+
+  // ten masts per runway (five per side), four of them with a real light source
+  const mastXs = [0.1, 0.3, 0.5, 0.7, 0.9].map((t) => x0 + len * t);
+  for (const side of [-1, 1]) {
+    const mz = z + side * (width / 2 + 9);
+    mastXs.forEach((mx, i) => {
+      box(0.55, 11, 0.55, lampHousing, mx, 5.5, mz);
+      box(5.4, 0.45, 1.5, lampHousing, mx, 11.1, mz - side * 0.7);
+      for (let k = -1; k <= 1; k++) {
+        box(1.4, 0.2, 1.1, lampFace, mx + k * 1.7, 10.85, mz - side * 1.25);
+      }
+      if (i === 1 || i === 3) {
+        addLight(0xffe7b0, 20, 1100, 140, mx, 10.4, mz - side * 2.5);
+      }
+    });
+  }
+  // taxiway guide lamps down the centreline (cheap emissive geometry)
+  const guideSteps = Math.max(3, Math.floor(from.distanceTo(to) / 24));
+  for (let s = 1; s < guideSteps; s++) {
+    const t = s / guideSteps;
+    const guide = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), glow);
+    guide.position.set(from.x + (to.x - from.x) * t, 0.3, from.y + (to.y - from.y) * t);
+    group.add(guide);
+  }
+  // apron wash around the hangar / control tower, plus the tower's red beacon
+  addLight(0xffd9a0, 12, 700, 100, x0 - 32, 11, z + 8);
+  addLight(0xff5064, 8, 420, 90, x0 - 34, 30, z + 38);
+
   const planeOffset = opts.planeOffset ?? 0; // x shift so planes sit over this runway
   return {
-    group, z, x0, x1, width, beacon: top,
+    group, z, x0, x1, width, beacon: top, lights, lampCount: mastXs.length * 2,
     start: { x: -248 + planeOffset, z: z - 7, yaw: Math.PI / 2 },
     start2: { x: -284 + planeOffset, z: z + 9, yaw: Math.PI / 2 },
   };

@@ -2,6 +2,7 @@
 // city + airfield behind it. Everything is plain geometry (no external assets).
 // All landmark coordinates live in WORLD so tests can reason about them.
 import * as THREE from 'three';
+import { BUILDING_HEIGHT_SCALE } from './city.js';
 
 export const WORLD = {
   // Main city is 27x27 blocks: total 2342, half 1171.
@@ -158,7 +159,8 @@ export function createSatelliteCity(scene) {
         const w = Math.min(14 + R() * 10, cx0 + C.block - 3 - x);
         if (w < 7) break;
         const d = 12 + R() * 14;
-        const h = 10 + R() * 46;
+        // Satellite-city buildings follow the same 65% height boost as the main city.
+        const h = (10 + R() * 46) * BUILDING_HEIGHT_SCALE;
         const wx = x + w / 2, wz = cz0 + C.block / 2;
         const ci = Math.floor(R() * palette.length);
         const col = palette[ci];

@@ -16,6 +16,10 @@ import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
 import { planTowers, createTower } from './towers.js';
 import { planLandmarks, createLandmark } from './landmarks.js';
+import { planCantonTower, createCantonTower, cantonRadiusAt } from './cantontower.js';
+import { planShanghaiTower, createShanghaiTower, shanghaiRadiusAt } from './shanghai.js';
+import { planOrientalPearl, createOrientalPearl, pearlRadiusAt } from './orientalpearl.js';
+import { planBurjKhalifa, createBurjKhalifa, burjWingAt } from './burjkhalifa.js';
 import { WORLD, createMountain, createSatelliteCity } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
@@ -145,13 +149,29 @@ export async function boot() {
   const R = mulberry32(20261128);
   // Pick enterable building footprints first so the city leaves those lots free.
   const interiorSpecs = planInteriors(layout, R, 6);
-  // Downtown skyscrapers occupy the central blocks. Plan them next, then drop any
-  // ordinary interior whose footprint would collide with a tower.
+  // Downtown skyscrapers first; drop any ordinary interior that collides later.
   const towerSpecs = planTowers(layout, R, 5);
   const towerOverlap = (a, s) => a.x0 < s.x1 && a.x1 > s.x0 && a.z0 < s.z1 && a.z1 > s.z0;
-  // 888 m landmarks occupy their own downtown blocks (clear of the towers).
-  const landmarkSpecs = planLandmarks(layout, R, towerSpecs, 3);
-  const bigBuildings = [...towerSpecs, ...landmarkSpecs];
+  // Showpiece buildings get a generous clear zone each, so the skyline reads as
+  // separate landmarks instead of one crowded clump of towers in the centre.
+  const spreadZone = (s, pad = 60) => ({
+    x0: s.x0 - pad, x1: s.x1 + pad, z0: s.z0 - pad, z1: s.z1 + pad,
+  });
+  const zones = towerSpecs.map((s) => spreadZone(s));
+  const landmarkSpecs = planLandmarks(layout, R, zones, 3);
+  zones.push(...landmarkSpecs.map((s) => spreadZone(s)));
+  // 1:1 landmarks: 广州塔 (600 m), 上海中心大厦 (632 m), 东方明珠 (468 m),
+  // 哈里发塔 (828 m) — each claims its own clear downtown block.
+  const cantonSpecs = planCantonTower(layout, R, zones, 1);
+  zones.push(...cantonSpecs.map((s) => spreadZone(s)));
+  const shanghaiSpecs = planShanghaiTower(layout, R, zones, 1);
+  zones.push(...shanghaiSpecs.map((s) => spreadZone(s)));
+  const pearlSpecs = planOrientalPearl(layout, R, zones, 1);
+  zones.push(...pearlSpecs.map((s) => spreadZone(s)));
+  const burjSpecs = planBurjKhalifa(layout, R, zones, 1);
+  const bigBuildings = [
+    ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+  ];
   const keptInteriors = interiorSpecs.filter((s) => !bigBuildings.some((t) => towerOverlap(s, t)));
   const allFootprints = [...keptInteriors, ...bigBuildings];
   const city = createCity(scene, layout, R, {
@@ -183,6 +203,8 @@ export async function boot() {
     planeOffset: 80,
   });
   const airfields = [airfield, airfield2];
+  // Real point lights around both runways; intensity follows the day/night cycle.
+  const airfieldLights = airfields.flatMap((f) => f.lights || []);
 
   setProgress(0.66, '布置室内空间…');
   await frame();
@@ -190,12 +212,20 @@ export async function boot() {
     ...keptInteriors.map((spec) => createInterior(scene, spec)),
     ...towerSpecs.map((spec) => createTower(scene, spec)),
     ...landmarkSpecs.map((spec) => createLandmark(scene, spec)),
+    ...cantonSpecs.map((spec) => createCantonTower(scene, spec)),
+    ...shanghaiSpecs.map((spec) => createShanghaiTower(scene, spec)),
+    ...pearlSpecs.map((spec) => createOrientalPearl(scene, spec)),
+    ...burjSpecs.map((spec) => createBurjKhalifa(scene, spec)),
   ];
-  // Landmarks also carry isTower for the shared lift/prompt logic, but the
-  // classic `towers` list must stay the 5 downtown skyscrapers.
+  // All the showpiece buildings carry isTower for the shared lift/prompt logic,
+  // but the classic `towers` list must stay the 5 downtown skyscrapers.
   const lifts = interiors.filter((it) => it.isTower);
-  const towers = lifts.filter((it) => !it.isLandmark);
+  const towers = lifts.filter((it) => !it.isLandmark && !it.isFloorLandmark);
   const landmarks = interiors.filter((it) => it.isLandmark);
+  const cantonTower = interiors.find((it) => it.isCantonTower) || null;
+  const shanghaiTower = interiors.find((it) => it.isShanghaiTower) || null;
+  const orientalPearl = interiors.find((it) => it.isOrientalPearl) || null;
+  const burjKhalifa = interiors.find((it) => it.isBurjKhalifa) || null;
   // standing-inside test for the player, used for the door prompt and to swap the
   // active collision set
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -960,7 +990,11 @@ export async function boot() {
     floorGrid.innerHTML = '';
     const levels = [{ n: 0, label: 'G', sub: '大堂' }];
     for (let n = 1; n <= floorBuilding.totalFloors; n++) {
-      levels.push({ n, label: `${n}F`, sub: `${Math.round(floorBuilding.floorY(n))} m` });
+      const theme = floorBuilding.floorThemes?.[n - 1];
+      levels.push({
+        n, label: `${n}F`,
+        sub: `${Math.round(floorBuilding.floorY(n))} m${theme ? ` · ${theme.name}` : ''}`,
+      });
     }
     for (const lv of levels) {
       const b = document.createElement('button');
@@ -989,12 +1023,13 @@ export async function boot() {
     state.interior = lm;
     player.colliders = lm.solids;
     closeFloorPanel();
+    const theme = n > 0 ? lm.floorThemes?.[n - 1] : null;
     hud.toast(n <= 0 ? `回到 ${lm.name} 大堂`
-      : `抵达 ${lm.name} ${n}F · ${Math.round(y)} 米`, 'gold', 2200);
+      : `抵达 ${lm.name} ${n}F · ${theme ? `${theme.name} · ` : ''}${Math.round(y)} 米`, 'gold', 2200);
   }
 
   function openFloorPanel(lm) {
-    if (!lm || !lm.isLandmark) return;
+    if (!lm || !(lm.isLandmark || lm.isFloorLandmark)) return;
     floorBuilding = lm;
     floorOpen = true;
     state.floorOpen = true;
@@ -1027,7 +1062,7 @@ export async function boot() {
   // observation deck. The 888 m landmarks instead open the floor selector.
   function rideElevator(tower) {
     if (!tower || !tower.isTower) return;
-    if (tower.isLandmark) { openFloorPanel(tower); return; }
+    if (tower.isLandmark || tower.isFloorLandmark) { openFloorPanel(tower); return; }
     if (state.floorY > 0.5) {
       // going down to the lobby
       state.floorY = 0;
@@ -1616,6 +1651,11 @@ export async function boot() {
     });
     for (const c of cars) c.setHeadlights(isNight || duskF > 0.4);
 
+    // floodlights around both airfields: faint in daylight, bright at night
+    for (const l of airfieldLights) {
+      l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
+    }
+
     // one warm point light at the player/vehicle so the hero object is never a
     // black silhouette at night, and a soft cool ambient for depth
     heroLight.position.set(target.x, 6, target.z);
@@ -1939,7 +1979,7 @@ export async function boot() {
         const lift = nearElevator(player.position, 3.2);
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
         if (lift && state.interior && state.interior.isTower) {
-          if (state.interior.isLandmark) {
+          if (state.interior.isLandmark || state.interior.isFloorLandmark) {
             setPrompt(`<kbd>E</kbd> 选择楼层（1–20F）· ${state.interior.name}${state.floorY > 0.5 ? ` · 当前 ${state.floorIndex}F` : ''}`);
           } else {
             setPrompt(state.floorY > 0.5
@@ -2043,6 +2083,10 @@ export async function boot() {
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
+    cantonTower, cantonSpecs, cantonRadiusAt,
+    shanghaiTower, shanghaiSpecs, shanghaiRadiusAt,
+    orientalPearl, pearlSpecs, pearlRadiusAt,
+    burjKhalifa, burjSpecs, burjWingAt,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }
@@ -2067,7 +2111,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));

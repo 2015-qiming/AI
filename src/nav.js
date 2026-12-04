@@ -11,7 +11,7 @@ const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
   building: '⌂', junction: '◇', coord: '◎',
 };
-const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦' };
+const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔' };
 
 // ------------------------------------------------------------------ place index
 export function buildPlaces(ctx) {
@@ -35,11 +35,23 @@ export function buildPlaces(ctx) {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
     if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
-    if (it.spec.kind === 'tower' || it.spec.kind === 'landmark') {
+    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa'].includes(it.spec.kind)) {
       const nm = it.name || it.spec.name;
       names.push(nm, '高楼', '摩天楼', '观景台', '大厦', 'tower', nm.toLowerCase());
       if (it.spec.kind === 'landmark') {
         names.push('中心大厦', '888', '888米', '20层', '高楼大厦', 'landmark', 'zhongxin');
+      }
+      if (it.spec.kind === 'cantontower') {
+        names.push('广州塔', '小蛮腰', '广州电视塔', 'cantontower', 'guangzhou', 'gzta', '600', '600米');
+      }
+      if (it.spec.kind === 'shanghai') {
+        names.push('上海中心大厦', '上海中心', '上海大厦', 'shanghai', 'shanghai tower', '632', '632米', '上海之巅');
+      }
+      if (it.spec.kind === 'orientalpearl') {
+        names.push('东方明珠', '东方明珠塔', '明珠塔', 'pearl', 'orientalpearl', '468', '468米', '三件套');
+      }
+      if (it.spec.kind === 'burjkhalifa') {
+        names.push('哈里发塔', '哈利法塔', '迪拜塔', 'burj', 'burjkhalifa', '828', '828米', '世界第一高楼', '迪拜');
       }
       add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 16);
     } else {
