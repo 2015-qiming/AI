@@ -1,7 +1,7 @@
-// Regression test for the expanded world:
-//   3x main city, giant mountain, second city + airfield behind it,
-//   two runways, four parked aircraft, minimap landmark guidance.
-// Runs in a real headless browser via CDP.
+// 扩展世界回归测试：
+//   3 倍主城、巨山、山后的第二座城市 + 机场、
+//   两条跑道、四架停放飞机、小地图地标指引。
+// 通过 CDP 在真实无头浏览器中运行。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,7 +52,7 @@ let loaded = false;
 for (let i = 0; i < 60; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) { loaded = true; break; } }
 check('game loads with expanded world', loaded);
 
-// --------------------------------------------------------------- 3x main city
+// --------------------------------------------------------------- 3 倍主城
 const cityInfo = await ev(`(() => { const g = window.__GAME__;
   return { tileCount: g.layout.blockRects.length, half: g.layout.half, W: g.WORLD.mainHalf,
     colliders: g.colliders.length }; })()`);
@@ -61,7 +61,7 @@ check('main city scaled 3x (27x27 blocks)', cityInfo.tileCount === 729 && cityIn
 check('layout half consistent with WORLD.mainHalf', Math.abs(cityInfo.half - cityInfo.W) < 2,
   `layout=${cityInfo.half} WORLD=${cityInfo.W}`);
 
-// --------------------------------------------------------------- giant mountain
+// --------------------------------------------------------------- 巨山
 const mtn = await ev(`(() => { const g = window.__GAME__, m = g.mountain;
   const inScene = g.scene.children.some(c => c.name === 'giant-mountain');
   const mesh = m.group.children.find(c => c.name === 'mountain-surface');
@@ -74,7 +74,7 @@ check('giant mountain rendered in scene', mtn.inScene && mtn.maxY > 200,
 check('mountain has a ground collider registered', mtn.hasCollider && mtn.colliderInList);
 check('mountain sits north of first airfield', mtn.z < -1500, `z=${mtn.z}`);
 
-// --------------------------------------------------------------- second city
+// --------------------------------------------------------------- 第二座城市
 const c2 = await ev(`(() => { const g = window.__GAME__, c = g.city2;
   const inScene = g.scene.children.some(x => x.name === 'satellite-city');
   return { inScene, buildings: c.buildings.length, colliders: c.colliders.length,
@@ -86,7 +86,7 @@ check('second city colliders wired into world', c2.colliders > 100 && c2.collide
   `colliders=${c2.colliders}`);
 check('second city sits behind the mountain', c2.cz < mtn.z - 400, `cz=${c2.cz}`);
 
-// --------------------------------------------------------------- two airfields
+// --------------------------------------------------------------- 两个机场
 const afs = await ev(`(() => { const g = window.__GAME__;
   return { count: g.airfields.length, z1: g.airfield.z, z2: g.airfield2.z,
     planes: g.planes.length, fixed: g.planes.filter(p => !p.isHelicopter).length,
@@ -100,7 +100,7 @@ check('two fixed-wing planes at each airfield', homeNear(afs.z1) === 2 && homeNe
   `near1=${homeNear(afs.z1)} near2=${homeNear(afs.z2)}`);
 check('world limit reaches second airfield', afs.limit > Math.abs(afs.z2), `limit=${afs.limit} |z2|=${Math.abs(afs.z2)}`);
 
-// --------------------------------------------------------------- second plane boards
+// --------------------------------------------------------------- 第二架飞机可上车
 const board2 = await ev(`(() => { const g = window.__GAME__, p = g.planes[2];
   const d = p.doorPosition();
   g.player.position.set(d.x, 0, d.z); g.state.mode = 'foot'; g.state.currentCar = null;
@@ -111,13 +111,13 @@ const board2 = await ev(`(() => { const g = window.__GAME__, p = g.planes[2];
 check('F boards an aircraft at the second airfield',
   board2.mode === 'flying' && board2.occupied, JSON.stringify(board2));
 
-// --------------------------------------------------------------- minimap landmarks
+// --------------------------------------------------------------- 小地图地标
 const marks = await ev(`(() => { const g = window.__GAME__;
   return { count: g.hud.landmarks?.length || 0, labels: (g.hud.landmarks||[]).map(l => l.label) }; })()`);
 check('minimap has distant landmark guidance', marks.count >= 2 && marks.labels.includes('山后城') && marks.labels.includes('巨山'),
   marks.labels.join(','));
 
-// --------------------------------------------------------------- no errors
+// --------------------------------------------------------------- 无错误
 check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 console.log(`\nRESULT ${12 - failures} passed, ${failures} failed`);

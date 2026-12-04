@@ -1,7 +1,7 @@
-// Touch controls for phones/tablets: a virtual joystick, drag-to-look on the
-// scenery, and on-screen action buttons. Everything is funnelled through the
-// existing Input object (virtual axes + key taps), so the game logic is shared
-// with keyboard/mouse and needs no special cases.
+// 手机 / 平板的触屏控件：虚拟摇杆、拖动看向场景、
+// 屏幕动作按钮。所有输入都汇入现有的 Input 对象
+// （虚拟轴 + 按键点击），因此游戏逻辑与键鼠共用，
+// 无需特殊分支。
 import * as THREE from 'three';
 
 const DEAD = 0.12;
@@ -15,7 +15,7 @@ export class TouchControls {
     this.input = input;
     this.state = state;
     this.canvas = canvas;
-    this.dom = dom;                 // { help, ... } optional element map
+    this.dom = dom;                 // { help, ... } 可选元素映射
     this.enabled = !!enabled;
     this.stickId = null;
     this.lookId = null;
@@ -67,7 +67,7 @@ export class TouchControls {
     this.lookArea = root.querySelector('#touchLook');
     document.body.classList.add('touch-mode');
 
-    // add a start button to the help panel so touch users can dismiss it
+    // 在帮助面板加一个开始按钮，让触屏用户能关掉它
     const help = document.getElementById('help');
     if (help && !help.querySelector('.tc-start')) {
       const btn = document.createElement('button');
@@ -76,7 +76,7 @@ export class TouchControls {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.state.paused = false;
-        this.state.hasLockStarted = true;   // prevents pointer-lock handlers pausing us
+        this.state.hasLockStarted = true;   // 防止指针锁定处理器把我们暂停
         help.classList.remove('show');
       });
       help.appendChild(btn);
@@ -85,8 +85,8 @@ export class TouchControls {
     this._bindStick();
     this._bindLook();
     this._bindButtons();
-    // touch users never get pointer lock; treating the lock as "started" keeps
-    // the generic pause logic from freezing the world on a spurious event.
+    // 触屏用户永远拿不到指针锁；把锁视为「已开始」可以避免
+    // 杂散事件触发通用暂停逻辑把世界冻住。
     this.state.paused = false;
     this.state.hasLockStarted = true;
   }
@@ -107,7 +107,7 @@ export class TouchControls {
       if (len > 1) { dx /= len; dy /= len; }
       if (Math.hypot(dx, dy) < DEAD) { dx = 0; dy = 0; }
       this.input.axisX = dx;
-      this.input.axisY = -dy;             // screen up = forward (+Y axis)
+      this.input.axisY = -dy;             // 屏幕向上 = 前进（+Y 轴）
       const k = r.width * 0.42;
       this.knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
     };

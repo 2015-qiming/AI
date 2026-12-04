@@ -1,6 +1,6 @@
-// Police station: the home base for patrol units. Sits on a cleared downtown
-// block near the player's spawn, with a garage apron from which cars dispatch
-// and to which they return once the heat dies down.
+// 警察局：巡逻单位的大本营。位于玩家出生点附近
+// 一块清空的市中心街区，带车库前坪；警车从这里出勤，
+// 热度消退后返回这里。
 import * as THREE from 'three';
 
 const overlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
@@ -22,10 +22,10 @@ export function planPoliceStation(layout, spawn, occupied = []) {
   return {
     x0, z0, x1, z1, cx, cz, w: W, d: D, kind: 'police', name: '警察局',
     door: { x: cx, z: z1 + 1.5 },
-    // Three garage bays; cars fan out into the street before pursuing.
+    // 三个车库位；警车先驶入街道再开始追捕。
     exits: [-13, 0, 13].map((dx) => ({ x: cx + dx, z: z1 + 9, yaw: 0 })),
     returnSpot: { x: cx, z: z1 + 24 },
-    // Reserve the building plus its whole front apron when placing city lots.
+    // 布置城市地块时预留整栋建筑及其前坪。
     reserve: { x0: x0 - 4, x1: x1 + 4, z0: z0 - 4, z1: z1 + 17 },
   };
 }
@@ -75,25 +75,25 @@ export function createPoliceStation(scene, spec, colliders) {
 
   const { cx, cz, w, d, x0, x1, z0, z1 } = spec;
 
-  // forecourt + kerb
+  // 前坪 + 路缘
   box(w + 12, 0.16, d + 26, concrete, cx, 0.08, cz + 8);
   box(w + 12, 0.3, 0.5, trim, cx, 0.16, z1 + 20.5);
 
-  // main two-storey block
+  // 主体两层建筑
   box(w, 14, d, wall, cx, 7.02, cz);
-  // blue glazing band on every face
+  // 每个面的蓝色玻璃带
   box(w + 0.2, 2.4, d + 0.2, glass, cx, 9.4, cz);
   box(w + 0.4, 0.6, d + 0.4, trim, cx, 13.9, cz);
   box(w + 0.4, 0.5, d + 0.4, trim, cx, 0.4, cz);
 
-  // garage shutters + blue lamp strips on the south face
+  // 南面的车库卷帘门 + 蓝色灯带
   for (const dx of [-13, 0, 13]) {
     box(11.5, 5.2, 0.3, doorMat, cx + dx, 2.8, z1 + 0.12);
     box(11.5, 0.28, 0.5, blue, cx + dx, 5.5, z1 + 0.2);
     for (let i = 0; i < 4; i++) box(10.6, 0.08, 0.12, trim, cx + dx, 1 + i * 1.1, z1 + 0.31);
   }
 
-  // illuminated POLICE sign above the bays
+  // 车库上方的发光 POLICE 招牌
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 6.5),
     new THREE.MeshBasicMaterial({ map: signTexture(), transparent: true })
@@ -101,11 +101,11 @@ export function createPoliceStation(scene, spec, colliders) {
   sign.position.set(cx, 9.4, z1 + 0.18);
   group.add(sign);
 
-  // front desk windows either side of the pedestrian door
+  // 行人门两侧的前台窗户
   box(5, 2.6, 0.2, glass, x0 + 5, 2.8, z1 + 0.12);
   box(5, 2.6, 0.2, glass, x1 - 5, 2.8, z1 + 0.12);
 
-  // roof beacon, flag pole and forecourt lamps
+  // 屋顶信标、旗杆和前坪路灯
   box(7, 2.4, 6, trim, cx, 15.2, cz - 4);
   const roofRed = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), red);
   roofRed.position.set(cx - 1.4, 16.8, cz - 4);
@@ -125,7 +125,7 @@ export function createPoliceStation(scene, spec, colliders) {
     group.add(lamp);
   }
 
-  // The station itself is solid; the apron and exits stay clear for patrol cars.
+  // 警局本体是实体；前坪和出口保持畅通供巡逻车通行。
   colliders.push({ x0, z0, x1, z1, h: 14 });
 
   return {

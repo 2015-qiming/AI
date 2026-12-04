@@ -1,4 +1,4 @@
-// Vehicle: arcade driving physics + detailed low-poly car, enter/exit support.
+// 车辆：街机式驾驶物理 + 精细低多边形车模，支持上下车。
 import * as THREE from 'three';
 
 const WHEEL_R = 0.34;
@@ -11,8 +11,8 @@ export class Car {
     this.position = new THREE.Vector3(opts.x ?? 0, 0, opts.z ?? 0);
     this.yaw = opts.yaw ?? 0;
     this.velocity = new THREE.Vector3();
-    this.angleVel = 0;          // yaw rate
-    this.speed = 0;             // signed forward speed
+    this.angleVel = 0;          // 偏航角速度
+    this.speed = 0;             // 带符号的前进速度
     this.steer = 0;
     this.occupied = false;
     this.isAI = false;
@@ -23,8 +23,8 @@ export class Car {
     this.wheelSpin = 0;
     this.driftAmount = 0;
 
-    // physics constants
-    this.maxSpeed = opts.maxSpeed ?? 46;      // m/s (~165 km/h)
+    // 物理常量
+    this.maxSpeed = opts.maxSpeed ?? 46;      // m/s（约 165 km/h）
     this.maxReverse = 12;
     this.accel = opts.accel ?? 17;
     this.brakeForce = 30;
@@ -32,7 +32,7 @@ export class Car {
     this.maxSteerLow = 0.62;
     this.maxSteerHigh = 0.16;
 
-    this.halfW = 1.0;   // collision half extents
+    this.halfW = 1.0;   // 碰撞半尺寸
     this.halfL = 2.3;
 
     this._buildModel();
@@ -62,36 +62,36 @@ export class Car {
       return m;
     };
 
-    // lower body
+    // 下半车身
     box(2.0, 0.52, 4.5, body, 0, 0.62, 0);
-    // upper cabin (tapered via scaled box)
+    // 上层车厢（用缩放的盒体做收窄）
     const cabin = box(1.8, 0.52, 2.15, glass, 0, 1.12, -0.15);
     cabin.scale.set(0.94, 1, 0.9);
-    // The cockpit camera sits behind this glass; make it fade-able from inside.
+    // 驾驶舱相机位于这块玻璃后面；从车内看时要能淡出。
     this.glassMat = glass;
     this.cabinMesh = cabin;
-    // roof
+    // 车顶
     box(1.7, 0.1, 1.9, body, 0, 1.42, -0.2).scale.set(0.98, 1, 0.94);
-    // hood scoop / front
+    // 引擎盖进气口 / 车头
     box(1.86, 0.14, 1.1, body, 0, 0.92, 1.55);
-    box(1.9, 0.22, 0.24, dark, 0, 0.48, 2.26);        // front bumper
-    box(1.9, 0.22, 0.24, dark, 0, 0.48, -2.26);       // rear bumper
-    // grille
+    box(1.9, 0.22, 0.24, dark, 0, 0.48, 2.26);        // 前保险杠
+    box(1.9, 0.22, 0.24, dark, 0, 0.48, -2.26);       // 后保险杠
+    // 进气格栅
     box(1.2, 0.18, 0.06, dark, 0, 0.68, 2.3);
-    // headlights
+    // 前大灯
     box(0.48, 0.16, 0.08, headMat, -0.68, 0.78, 2.27);
     box(0.48, 0.16, 0.08, headMat, 0.68, 0.78, 2.27);
-    // taillights
+    // 尾灯
     box(0.5, 0.14, 0.08, tailMat, -0.66, 0.8, -2.27);
     box(0.5, 0.14, 0.08, tailMat, 0.66, 0.8, -2.27);
-    // side mirrors
+    // 后视镜
     box(0.16, 0.1, 0.26, body, -1.02, 1.08, 0.72);
     box(0.16, 0.1, 0.26, body, 1.02, 1.08, 0.72);
-    // exhausts
+    // 排气管
     box(0.1, 0.1, 0.2, chrome, -0.5, 0.36, -2.32);
     box(0.1, 0.1, 0.2, chrome, 0.5, 0.36, -2.32);
 
-    // wheels
+    // 车轮
     this.wheels = [];
     this.steerWheels = [];
     const wheelGeo = new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.3, 16);
@@ -117,7 +117,7 @@ export class Car {
       wg.userData.steer = front;
     }
 
-    // headlight cones (visible at night)
+    // 大灯光锥（夜间可见）
     this.headlightCones = [];
     for (const sx of [-0.68, 0.68]) {
       const cone = new THREE.Mesh(
@@ -136,11 +136,11 @@ export class Car {
     this._mergeStaticParts();
   }
 
-  // Merge every static body box that shares a material into one mesh. A car is
-  // ~30 boxes; left as-is that is ~30 draw calls per vehicle, which dominates the
-  // frame on software renderers. After merging it is ~8 (one per material).
+  // 把共用同一材质的静态车身盒体合并成一个网格。一辆车有
+  // 约 30 个盒体；原样保留意味着每辆车约 30 次绘制调用，在软件渲染器上
+  // 会占满整帧。合并后只剩约 8 次（每种材质一次）。
   _mergeStaticParts() {
-    this.group.updateMatrixWorld(true); // child.matrix must be current
+    this.group.updateMatrixWorld(true); // child.matrix 必须是最新的
     const buckets = new Map();
     const toRemove = [];
     for (const child of this.group.children) {
@@ -149,8 +149,8 @@ export class Car {
       const key = child.material.uuid;
       if (!buckets.has(key)) buckets.set(key, { mat: child.material, geoms: [] });
       const geo = child.geometry.clone();
-      geo.applyMatrix4(child.matrix);   // local transform baked in
-      // drop every attribute except position+normal (uv not needed on flat colours)
+      geo.applyMatrix4(child.matrix);   // 烘焙局部变换
+      // 只保留 position + normal 属性（纯色表面不需要 uv）
       for (const name of Object.keys(geo.attributes)) {
         if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
       }
@@ -192,20 +192,20 @@ export class Car {
     for (const c of this.headlightCones) c.material.opacity = on ? 0.032 : 0;
   }
 
-  // --------------------------------------------------------------- physics
+  // --------------------------------------------------------------- 物理
   update(dt, input, camYaw) {
-    // sub-step so high speeds cannot tunnel through thin colliders
+    // 分步推进，避免高速时穿透薄碰撞体
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
     for (let s = 0; s < steps; s++) this._step(dt / steps, input, camYaw);
   }
 
   _step(dt, input, camYaw) {
     if (this.occupied) {
-      // player driving — touch joystick supplies analogue throttle/steer
+      // 玩家驾驶 — 触屏摇杆提供模拟量油门 / 转向
       let throttle = 0, steerInput = 0;
       if (Math.abs(input.axisX) > 0.01 || Math.abs(input.axisY) > 0.01) {
-        throttle = input.axisY;          // push up = accelerate, down = brake/reverse
-        steerInput = -input.axisX;       // car's steer sign is inverted vs. joystick X
+        throttle = input.axisY;          // 上推 = 加速，下推 = 刹车 / 倒车
+        steerInput = -input.axisX;       // 车辆转向符号与摇杆 X 相反
       } else {
         if (input.isDown('KeyW') || input.isDown('ArrowUp')) throttle += 1;
         if (input.isDown('KeyS') || input.isDown('ArrowDown')) throttle -= 1;
@@ -216,7 +216,7 @@ export class Car {
       this.handbrake = input.isDown('Space');
       this.steer = THREE.MathUtils.damp(this.steer, steerInput, 9, dt);
     } else if (this.isAI) {
-      // AI sets throttle/steer externally
+      // AI 在外部设置油门 / 转向
       this.steer = THREE.MathUtils.damp(this.steer, this.aiSteer || 0, 7, dt);
     } else {
       this.throttle = 0;
@@ -225,12 +225,12 @@ export class Car {
     }
 
     const fwd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    // decompose velocity
+    // 分解速度
     let vF = this.velocity.x * fwd.x + this.velocity.z * fwd.z;
     let latX = this.velocity.x - fwd.x * vF;
     let latZ = this.velocity.z - fwd.z * vF;
 
-    // engine / braking
+    // 发动机 / 制动
     if (this.throttle > 0) {
       if (vF < -0.5) vF += this.brakeForce * dt;
       else vF += this.accel * (1 - Math.min(1, Math.abs(vF) / this.maxSpeed) * 0.75) * dt;
@@ -244,7 +244,7 @@ export class Car {
 
     vF = THREE.MathUtils.clamp(vF, -this.maxReverse, this.maxSpeed);
 
-    // lateral grip (lower when handbraking => drift)
+    // 横向抓地力（拉手刹时降低，从而漂移）
     const speedAbs = Math.abs(vF);
     const grip = this.handbrake ? 1.6 : 9.5;
     const latK = Math.min(1, grip * dt);
@@ -256,7 +256,7 @@ export class Car {
     this.velocity.z = fwd.z * vF + latZ;
     this.speed = vF;
 
-    // steering: speed-sensitive
+    // 转向：随速度变化
     const steerFactor = THREE.MathUtils.lerp(this.maxSteerLow, this.maxSteerHigh, Math.min(1, speedAbs / 30));
     const dir = vF >= 0 ? 1 : -1;
     const targetAngleVel = this.steer * steerFactor * Math.min(1, speedAbs / 4) * dir * (speedAbs * 0.6 + 1.4);
@@ -268,7 +268,7 @@ export class Car {
 
     this._collide(dt);
 
-    // visuals
+    // 外观
     this.group.position.set(this.position.x, 0, this.position.z);
     this.group.rotation.y = this.yaw;
     this.wheelSpin += (this.speed * dt) / WHEEL_R;
@@ -276,11 +276,11 @@ export class Car {
       w.rotation.x = this.wheelSpin;
       if (w.userData.steer) w.rotation.y = this.steer * 0.5;
     }
-    // body roll
+    // 车身侧倾
     const roll = THREE.MathUtils.clamp(-this.angleVel * speedAbs * 0.006, -0.09, 0.09);
     const pitch = THREE.MathUtils.clamp(-this.throttle * 0.012 * (1 - Math.min(1, speedAbs / 20)), -0.03, 0.03);
     this.group.rotation.z = roll;
-    // keep pitch separate to avoid order issues
+    // 俯仰单独处理，避免顺序问题
     this.bodyPitch = pitch;
     return this.speed;
   }
@@ -288,7 +288,7 @@ export class Car {
   _collide(dt) {
     const cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
     const hw = this.halfW, hl = this.halfL;
-    // OBB approximated with 4 sample circles along the car length
+    // 沿车长取 4 个采样圆来近似有向包围盒
     const samples = [[0, hl * 0.72], [0, 0], [0, -hl * 0.72]];
     let pushX = 0, pushZ = 0, hit = false;
     for (const [sx, sz] of samples) {
@@ -318,7 +318,7 @@ export class Car {
       this.lastHit = c_debug(this.colliders, this.position);
       const vn = this.velocity.x * nx + this.velocity.z * nz;
       if (vn < 0) {
-        // bounce a little
+        // 轻微反弹
         this.velocity.x -= nx * vn * 1.25;
         this.velocity.z -= nz * vn * 1.25;
         this.impact = Math.min(1, Math.abs(vn) / 14);
@@ -334,17 +334,17 @@ export class Car {
     return String(Math.min(5, 1 + Math.floor(Math.abs(this.speed) / 9.5)));
   }
 
-  // world position of driver seat (side depends on kind, all LHD)
-  // Local axes under yaw = atan2(sin, cos) with forward = (sin(yaw), 0, cos(yaw)):
-  //   local +X (right)  -> ( cos, 0, -sin)
-  //   local +Z (forward)-> ( sin, 0,  cos)
+  // 驾驶座的世界坐标（左右取决于车型，全部为左舵）
+  // 在 yaw = atan2(sin, cos) 下的局部轴，前进方向 = (sin(yaw), 0, cos(yaw))：
+  //   局部 +X（右）  -> ( cos, 0, -sin)
+  //   局部 +Z（前）  -> ( sin, 0,  cos)
   localToWorld(lx, lz, out = new THREE.Vector3()) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return out.set(this.position.x + lx * c + lz * s, 0, this.position.z - lx * s + lz * c);
   }
 
   doorPosition(out = new THREE.Vector3()) {
-    return this.localToWorld(-1.55, 0.1, out); // left (driver) side
+    return this.localToWorld(-1.55, 0.1, out); // 左侧（驾驶位）
   }
 
   isNearDoor(pos, range = 3.4) {
@@ -352,12 +352,12 @@ export class Car {
     return Math.hypot(pos.x - d.x, pos.z - d.z) < range;
   }
 
-  // Push the car out of the player (when parked and player walks into it)
+  // 把车从玩家身上推开（停车时玩家走进车身）
   static pushPlayerOut(car, player) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
     const dx = player.position.x - car.position.x;
     const dz = player.position.z - car.position.z;
-    // world -> local (inverse rotation)
+    // 世界坐标 -> 局部坐标（逆旋转）
     const lx = dx * c - dz * s;
     const lz = dx * s + dz * c;
     const ex = car.halfW + player.radius;

@@ -1,8 +1,8 @@
-// Regression test for police HQ:
-//   1. a visible police station exists near spawn, has a garage apron and a
-//      collider, and is searchable in navigation / marked on the minimap.
-//   2. a crime dispatches patrol cars from the station garage, they drive
-//      toward the suspect, and retired units return to HQ before despawning.
+// 警察局总部回归测试：
+//   1. 出生点附近存在可见的警察局，带车库前坪和
+//      碰撞体，可在导航中搜索并在小地图上标记。
+//   2. 犯罪会从警局车库派出巡逻车，驶向嫌疑人，
+//      撤离单位在消失前返回总部。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,7 +55,7 @@ await ev(`(() => { const g = window.__GAME__;
 })()`);
 await sleep(500);
 
-// ---------------------------------------------------------------- station
+// ---------------------------------------------------------------- 警局
 const station = await ev(`(() => { const g = window.__GAME__; const s = g.policeStation;
   return { exists: !!s, inScene: !!s && g.scene.children.includes(s.group),
     cx: s.cx, cz: s.cz, exits: s.exits.length, door: s.door, returnSpot: s.returnSpot,
@@ -75,7 +75,7 @@ check('station is linked as police HQ', station.hqLinked);
 check('station is searchable in navigation', station.nav.includes('警察局'), JSON.stringify(station.nav));
 check('station marked on the minimap', station.minimap === 1);
 
-// ---------------------------------------------------------------- dispatch
+// ---------------------------------------------------------------- 出勤
 const dispatch = await ev(`(() => { const g = window.__GAME__; const s = g.policeStation;
   g.police.clear();
   g.state.wanted = 2; g.state.wantedTimer = 9999;
@@ -101,7 +101,7 @@ const pursuit = await ev(`(() => { const g = window.__GAME__; const u = g.police
 check('patrol car drives toward the suspect', pursuit.after < pursuit.before - 20,
   `${Math.round(pursuit.before)}m → ${Math.round(pursuit.after)}m`);
 
-// ---------------------------------------------------------------- return
+// ---------------------------------------------------------------- 返航
 const home = await ev(`(() => { const g = window.__GAME__; const s = g.policeStation;
   for (const extra of g.police.units.slice(1)) g.police._remove(extra);
   const u = g.police.units[0];
@@ -121,7 +121,7 @@ check('retired patrol car heads back to the station', home.leaving && home.steps
 check('patrol car despawns at police HQ', home.count === 0 && home.endDist < 20,
   `steps=${home.steps} endDist=${home.endDist.toFixed(2)}m count=${home.count} ${JSON.stringify(home.car)}`);
 
-// ---------------------------------------------------------------- screenshot
+// ---------------------------------------------------------------- 截图
 await ev(`(() => { const g = window.__GAME__; g.state.time = 9; g.state.paused = false; })()`);
 await sleep(650);
 await ev(`(() => { const g = window.__GAME__; const s = g.policeStation;

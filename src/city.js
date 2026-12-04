@@ -1,7 +1,7 @@
-// Procedural city: road grid, blocks, buildings, parks, streetlights, ground.
+// 程序化城市：道路网格、街区、建筑、公园、路灯、地面
 import * as THREE from 'three';
 
-// ------------------------------------------------------------------ math utils
+// ------------------------------------------------------------------ 数学工具
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
@@ -13,15 +13,15 @@ export function mulberry32(seed) {
   };
 }
 
-// ------------------------------------------------------------------ city layout
+// ------------------------------------------------------------------ 城市布局配置
 export const CITY = {
-  blocks: 27,         // blocks per axis (3x the original 9 -> 3x longer streets)
-  block: 66,          // block size (building area)
-  road: 20,           // road width
+  blocks: 27,        // 单轴方向街区数量（是原来 9 的三倍，街道更长）
+  block: 66,         // 单个街区大小（建筑区域）
+  road: 20,          // 道路宽度
 };
 
-// Ordinary (non-landmark) buildings are 65% taller than the original skyline.
-// Showcase towers / 1:1 landmarks keep their real-world proportions.
+// 普通非地标建筑高度为原版天际线的 1.65 倍
+// 展示用塔楼 / 一比一地标保持真实比例
 export const BUILDING_HEIGHT_SCALE = 1.65;
 
 export function computeLayout() {
@@ -29,7 +29,7 @@ export function computeLayout() {
   const pitch = block + road;
   const total = blocks * pitch + road;
   const start = -total / 2;
-  const roadLines = [];   // center coordinate of each road line (x == z)
+  const roadLines = [];   // 每条道路中心线坐标（x 和 z 方向共用）
   for (let i = 0; i <= blocks; i++) roadLines.push(start + road / 2 + i * pitch);
   const blockRects = [];
   for (let i = 0; i < blocks; i++) {
@@ -42,21 +42,20 @@ export function computeLayout() {
   return { pitch, total, start, roadW: road, blockSize: block, roadLines, blockRects, half: total / 2 };
 }
 
-// Building collision store is produced here; queried by the player.
+// 在这里生成建筑碰撞盒，供玩家查询
 export function createCity(scene, layout, R, opts = {}) {
   const onProgress = opts.onProgress || (() => {});
-  // Footprints of buildings the player can walk into; supplied by the caller so
-  // interiors stay in one place and the city just leaves those lots empty.
+  // 可进入建筑的占地范围，由外部传入；城市生成时这些地块留空
   const interiorSpecs = opts.interiors || [];
   const { roadW, blockSize, half } = layout;
 
-  const colliders = [];   // {x0,z0,x1,z1}
-  const buildings = [];   // {mesh, x0,z0,x1,z1, h}
+  const colliders = [];   // 碰撞盒数组：{x0,z0,x1,z1}
+  const buildings = [];   // 建筑信息：{mesh, x0,z0,x1,z1, h}
   const group = new THREE.Group();
   group.name = 'city';
   scene.add(group);
 
-  // ---------------------------------------------------------------- palette
+  // ---------------------------------------------------------------- 颜色调色板
   const facadePalette = [
     0x2b3140, 0x353c4d, 0x3f4657, 0x4a4f60, 0x272c38,
     0x5a5048, 0x6b5f52, 0x39485a, 0x4a3f52, 0x2f3a3a,
@@ -64,8 +63,7 @@ export function createCity(scene, layout, R, opts = {}) {
   ];
   const litPalette = [0xffd9a0, 0xffe9c4, 0xffc48a, 0xcfe8ff, 0xa8c8ff, 0xfff4d6, 0xffb36b];
 
-  // Use instancing-friendly approach: merge each window type? Simpler: shared
-  // materials per palette color (cached) so draw calls stay reasonable.
+  // 使用适合实例化的方案：缓存同材质，减少绘制调用
   const facadeMats = facadePalette.map((c) =>
     new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0.08, flatShading: false })
   );
@@ -88,9 +86,9 @@ export function createCity(scene, layout, R, opts = {}) {
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true })
   );
 
-  // batch lists: geometry+material -> instance transforms (baked at the end)
-  const buildList = new Map();   // buildings, roofs, windows, trees, lamps
-  const farList = new Map();     // distant, shadowless buildings
+  // 批量列表：几何体+材质 → 实例变换，最后统一烘焙
+  const buildList = new Map();   // 近处建筑、屋顶、窗户、树木、路灯
+  const farList = new Map();     // 远处无阴影简化建筑
   const wallMats = [0xb8a68c, 0x9fc0b8, 0xd4b8a0, 0xa8a8b8, 0xc8b090].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 })
   );
@@ -107,7 +105,7 @@ export function createCity(scene, layout, R, opts = {}) {
     buildings, colliders, buildMats, farLists,
   };
 
-  // ---------------------------------------------------------------- ground
+  // ---------------------------------------------------------------- 地面
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(half * 2 + 5200, half * 2 + 5200),
     new THREE.MeshStandardMaterial({ color: 0x141922, roughness: 1 })
@@ -118,7 +116,7 @@ export function createCity(scene, layout, R, opts = {}) {
   ground.name = 'ground';
   group.add(ground);
 
-  // asphalt slab slightly above ground
+  // 沥青路面，略高于底层地面
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(half * 2 + 8, half * 2 + 8),
     new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.9 })
@@ -128,7 +126,7 @@ export function createCity(scene, layout, R, opts = {}) {
   asphalt.receiveShadow = true;
   group.add(asphalt);
 
-  // ---------------------------------------------------------------- road markings
+  // ---------------------------------------------------------------- 道路标线
   const markMat = new THREE.MeshBasicMaterial({ color: 0xd8d8cc, transparent: true, opacity: 0.55 });
   const lines = [];
   const dashGeo = new THREE.PlaneGeometry(0.35, 4.2);
@@ -152,9 +150,9 @@ export function createCity(scene, layout, R, opts = {}) {
   dashes.instanceMatrix.needsUpdate = true;
   group.add(dashes);
 
-  // ---------------------------------------------------------------- zebra crossings
+  // ---------------------------------------------------------------- 斑马线
   const zebraMat = new THREE.MeshBasicMaterial({ color: 0xcfcfc0, transparent: true, opacity: 0.42 });
-  const zebras = []; // matrices for one merged instanced mesh
+  const zebras = []; // 所有斑马线实例矩阵，合并成一个实例网格
   for (const b of layout.blockRects) {
     for (const side of [0, 1, 2, 3]) {
       const z = side === 0 ? b.z0 - roadW / 2 : side === 1 ? b.z1 + roadW / 2 : null;
@@ -171,7 +169,7 @@ export function createCity(scene, layout, R, opts = {}) {
       }
     }
   }
-  // one instanced mesh for every zebra stripe in the city
+  // 全部斑马线放到同一个实例网格
   {
     const zg = new THREE.PlaneGeometry(1, 1);
     const zim = new THREE.InstancedMesh(zg, zebraMat, zebras.length);
@@ -180,24 +178,20 @@ export function createCity(scene, layout, R, opts = {}) {
     group.add(zim);
   }
 
-  // ---------------------------------------------------------------- blocks
+  // ---------------------------------------------------------------- 街区循环
   const sidewalkGeo = new THREE.BoxGeometry(1, 0.22, 1);
   const parkRects = [];
-  // Original 9x9 landmark coordinates, scaled proportionally to the current grid
-  // so parks and low-density quarters stay spread across the whole (larger) city.
+  // 原来 9x9 的地标位置，按比例缩放到大网格，保证公园、低密度区域分布均匀
   const N = CITY.blocks, S = N / 9;
   const scaled = (pairs) => new Set(pairs.map(([i, j]) => `${Math.round(i * S)},${Math.round(j * S)}`));
   const CITY_PARKS = scaled([[2, 2], [6, 5], [4, 7], [1, 7], [7, 1], [5, 3], [3, 6], [7, 7]]);
   const LOW_BLOCKS = scaled([[0, 6], [1, 7], [7, 1], [8, 2], [2, 0], [8, 8], [0, 2]]);
-  // Distance (world units) beyond which a block gets the cheap, shadowless build.
-  // Keep this modest: detailed windows cost ~30 extra instances per building, so
-  // applying them across a 3x city would mean 200k+ instances and cripple rendering.
-  // The player only ever sees the nearby streets in detail; distant blocks simply
-  // don't need per-window geometry at this scale.
+  // 超过这个距离，区块使用简化无阴影版本
+  // 近处才渲染窗户细节，否则实例数量爆炸，渲染卡顿
   const FAR_DIST = 300;
 
   for (const b of layout.blockRects) {
-    // sidewalk pad
+    // 人行道底座
     const pad = new THREE.Mesh(sidewalkGeo, sidewalkMat);
     pad.scale.set(blockSize + 6, 1, blockSize + 6);
     pad.position.set(b.cx, 0.11, b.cz);
@@ -207,18 +201,18 @@ export function createCity(scene, layout, R, opts = {}) {
     const isPark = CITY_PARKS.has(`${b.i},${b.j}`);
     if (isPark) {
       parkRects.push(b);
-      // grass
+      // 草地
       const grass = new THREE.Mesh(new THREE.PlaneGeometry(blockSize - 6, blockSize - 6), parkMat);
       grass.rotation.x = -Math.PI / 2;
       grass.position.set(b.cx, 0.23, b.cz);
       grass.receiveShadow = true;
       group.add(grass);
-      // cross paths
+      // 十字小路
       const p1 = new THREE.Mesh(new THREE.PlaneGeometry(blockSize - 8, 5), pathMat);
       p1.rotation.x = -Math.PI / 2; p1.position.set(b.cx, 0.235, b.cz); group.add(p1);
       const p2 = new THREE.Mesh(new THREE.PlaneGeometry(5, blockSize - 8), pathMat);
       p2.rotation.x = -Math.PI / 2; p2.position.set(b.cx, 0.235, b.cz); group.add(p2);
-      // trees
+      // 树木
       const treeCount = 10;
       for (let t = 0; t < treeCount; t++) {
         const tx = b.cx + (R() - 0.5) * (blockSize - 18);
@@ -229,12 +223,12 @@ export function createCity(scene, layout, R, opts = {}) {
       continue;
     }
 
-    // split block into lots (outer ring buildings)
+    // 将街区切分为多个地块（外圈建筑）
     const x0 = b.x0 + 4, x1 = b.x1 - 4, z0 = b.z0 + 4, z1 = b.z1 - 4;
     const lots = [];
     const depth = 15 + R() * 6;
 
-    // Detached houses occupy a whole block: a few cozy 2-storey homes with roofs.
+    // 低密度区块：独栋住宅，带屋顶
     if (LOW_BLOCKS.has(`${b.i},${b.j}`)) {
       const nx = 3, nz = 3;
       const cw = (x1 - x0) / nx, ch = (z1 - z0) / nz;
@@ -245,7 +239,7 @@ export function createCity(scene, layout, R, opts = {}) {
           const w = Math.min(11, rx1 - rx0), d = Math.min(9, rz1 - rz0);
           if (w < 6 || d < 5) continue;
           const cx = (rx0 + rx1) / 2, cz = (rz0 + rz1) / 2;
-          if (R() < 0.16) { // front yard tree instead of a house
+          if (R() < 0.16) { // 小概率变成前院树木而不是房子
             addTree(group, cx, cz, 0.9 + R() * 0.5, trunkMat, leafMats[Math.floor(R() * leafMats.length)], buildList);
             continue;
           }
@@ -255,7 +249,7 @@ export function createCity(scene, layout, R, opts = {}) {
       continue;
     }
 
-    // north & south strips
+    // 北边、南边地块条带
     for (const edge of [0, 1]) {
       let x = x0;
       while (x < x1 - 6) {
@@ -267,7 +261,7 @@ export function createCity(scene, layout, R, opts = {}) {
         x += w + 1.2 + R() * 1.6;
       }
     }
-    // west & east strips (between north/south strips)
+    // 西边、东边地块条带（南北条带之间）
     for (const edge of [0, 1]) {
       let z = z0 + depth + 2;
       while (z < z1 - depth - 2 - 6) {
@@ -279,7 +273,7 @@ export function createCity(scene, layout, R, opts = {}) {
         z += w + 1.4 + R() * 1.4;
       }
     }
-    // mid lots filling the interior
+    // 内部填充地块
     const midX0 = x0 + depth + 3, midX1 = x1 - depth - 3;
     const midZ0 = z0 + depth + 3, midZ1 = z1 - depth - 3;
     if (midX1 - midX0 > 10 && midZ1 - midZ0 > 10) {
@@ -297,7 +291,7 @@ export function createCity(scene, layout, R, opts = {}) {
       }
     }
 
-    // downtown height falloff: taller near city center
+    // 市中心高度衰减：离中心越近越高
     const distCenter = Math.hypot(b.cx, b.cz) / half;
     const far = Math.hypot(b.cx, b.cz) > FAR_DIST;
 
@@ -305,21 +299,15 @@ export function createCity(scene, layout, R, opts = {}) {
       const w = lot.x1 - lot.x0, d = lot.z1 - lot.z0;
       if (w < 4 || d < 4) continue;
 
-      // Enterable buildings: skip the solid volume here. The interior system draws
-      // its own shell (with a real doorway), so the player can walk in.
-      // Match by footprint INTERSECTION (not a centre match): the interior spec
-      // already snapped to the block edge, which can shift the centre slightly.
+      // 可进入建筑：这里不生成实体外壳
+      // 用相交判断地块，内部模块自己绘制墙体和碰撞，避免把门堵死
       const overlaps = (a, s) => a.x0 < s.x1 && a.x1 > s.x0 && a.z0 < s.z1 && a.z1 > s.z0;
       const hit = interiorSpecs.find((s) => overlaps(lot, s));
       if (hit) {
-        // The interior spec already chose this rectangle (set back from the kerb so
-        // the doorway stays clear). Leave the lot completely empty here — the
-        // interior module draws the shell AND owns the collision for its walls, so
-        // pushing a solid collider would seal the door shut.
         continue;
       }
 
-      if (R() < 0.06) { // occasional gap / courtyard
+      if (R() < 0.06) { // 小概率留出空地/庭院
         if (R() < 0.4) addTree(group, (lot.x0 + lot.x1) / 2, (lot.z0 + lot.z1) / 2, 1, trunkMat, leafMats[0], buildList);
         continue;
       }
@@ -333,25 +321,22 @@ export function createCity(scene, layout, R, opts = {}) {
       });
     }
 
-    // street lamps on the four corners
+    // 街区四个角放置路灯
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       addStreetLamp(group, b.cx + sx * (blockSize / 2 + 1.6), b.cz + sz * (blockSize / 2 + 1.6), sx, sz, buildList);
     }
   }
 
-  // ---------------------------------------------------------------- outer boundary: invisible walls (world edge)
+  // ---------------------------------------------------------------- 外部边界：隐形墙（世界边界）
   const wallTh = 4, W = half + 6;
-  // Airport gate: the airfield sits north of the city (z = start - 74) and is
-  // reached by a taxiway. Compute where that taxiway crosses the north wall so the
-  // gap stays aligned at any city scale. Taxiway runs from (-382, start+8) toward
-  // (x0+26, zAir); the crossing fraction is a constant of the layout.
+  // 机场通道在城市北侧，计算通道开口位置，保证对齐
   const taxiFromX = -382, taxiToX = -304;
   const zAir = layout.start - 74, wallZ = -W;
   const crossT = (wallZ - (layout.start + 8)) / (zAir - (layout.start + 8));
   const gateX = taxiFromX + crossT * (taxiToX - taxiFromX), gateHalf = 14;
   for (const [x0, z0, x1, z1] of [
-    [-W, -W - wallTh, gateX - gateHalf, -W],          // north wall, west segment
-    [gateX + gateHalf, -W - wallTh, W, -W],           // north wall, east segment
+    [-W, -W - wallTh, gateX - gateHalf, -W],        // 北墙西侧段
+    [gateX + gateHalf, -W - wallTh, W, -W],         // 北墙东侧段
     [-W, W, W, W + wallTh], [-W - wallTh, -W, -W, W], [W, -W, W + wallTh, W],
   ]) {
     colliders.push({ x0, z0, x1, z1, h: 40 });
@@ -359,7 +344,7 @@ export function createCity(scene, layout, R, opts = {}) {
 
   onProgress(0.9);
 
-  // bake every batched prop into a handful of instanced meshes
+  // 把所有批量物件烘焙成少量实例网格
   const instanced = bake(buildList, group) + bake(farList, group);
 
   onProgress(1);
@@ -370,15 +355,9 @@ export function createCity(scene, layout, R, opts = {}) {
 }
 
 
-// ------------------------------------------------------------------ batching helpers
-// Every building is appended to a plain geometry+matrix list at creation time and
-// baked into a handful of InstancedMeshes when the city finishes. This keeps the
-// draw-call count flat (~1 per material per tier) instead of per-building.
-
-// Spatial chunk size (world units). Baking instances per (material, chunk) lets
-// the frustum cull whole blocks of the city instead of submitting every building
-// in one giant InstancedMesh that always spans the entire map. This is what keeps
-// a 27x27 city responsive even in software rendering.
+// ------------------------------------------------------------------ 批量辅助函数
+// 建筑生成时先存入变换列表，最后统一转为 InstancedMesh，控制绘制调用数量
+// 按【材质 + 空间块】分组，方便视锥裁剪整块区域，保证大地图流畅
 export const CHUNK = 400;
 export function collect(list, geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, rotY = 0, castShadow = true) {
   const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
@@ -414,8 +393,7 @@ export function bake(list, parent) {
     im.castShadow = bucket.castShadow;
     im.receiveShadow = true;
     if (bucket.mat.userData.window) im.castShadow = false;
-    // Compute a tight bounding sphere so Three.js culls this chunk when it is
-    // outside the frustum. Without it the giant mesh is always drawn.
+    // 计算包围球，让 Three.js 可以正确视锥裁剪
     im.computeBoundingSphere();
     im.userData.isChunk = true;
     parent.add(im);
@@ -425,7 +403,7 @@ export function bake(list, parent) {
   return count;
 }
 
-// ------------------------------------------------------------------ building
+// ------------------------------------------------------------------ 普通建筑
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const WIN_GEO = new THREE.PlaneGeometry(1.7, 2.0);
 
@@ -437,11 +415,10 @@ function addBuilding(parent, lot, height, ctx) {
   const mat = facadeMats[Math.floor(R() * facadeMats.length)];
   const cast = !far;
 
-  // main volume
+  // 主体墙体
   collect(list, BOX, mat, cx, height / 2 + 0.22, cz, w, height, d, 0, cast);
 
-  // setback roof block for towers (threshold scales with the height boost so
-  // low-rise blocks keep their original silhouette)
+  // 塔楼顶部退台结构，低层建筑保持原有轮廓
   if (height > 34 * BUILDING_HEIGHT_SCALE && R() < 0.55) {
     const rw = w * (0.45 + R() * 0.3), rd = d * (0.45 + R() * 0.3);
     const rh = 4 + R() * 9;
@@ -449,7 +426,7 @@ function addBuilding(parent, lot, height, ctx) {
     collect(list, BOX, roofMat, cx, height + rh + 0.4, cz, rw + 1, 0.6, rd + 1, 0, false);
   }
 
-  // rooftop clutter on mid-rise
+  // 中层建筑屋顶小设备
   if (height <= 34 * BUILDING_HEIGHT_SCALE && R() < 0.7) {
     const n = 1 + Math.floor(R() * 2);
     for (let i = 0; i < n; i++) {
@@ -460,7 +437,7 @@ function addBuilding(parent, lot, height, ctx) {
     }
   }
 
-  // windows — only for the near tier; far buildings are beyond shadow/fog range
+  // 窗户：只在近处生成，远处简化不渲染窗户
   if (!far) {
     const floors = Math.floor((height - 3) / 3.6);
     const facades = [
@@ -491,10 +468,8 @@ function addBuilding(parent, lot, height, ctx) {
   colliders.push({ x0: lot.x0, z0: lot.z0, x1: lot.x1, z1: lot.z1, h: height });
 }
 
-// ------------------------------------------------------------------ enterable building
-// An exterior shell for a walk-in building: solid face on three sides, and a front
-// wall split around a doorway. The interior module builds the inside; here we only
-// need it to look like the rest of the city from the street.
+// ------------------------------------------------------------------ 可进入建筑外壳
+// 三面实墙，正面墙体预留门口；内部由别的模块绘制，这里只做外观匹配
 function addEnterableShell(parent, lot, height, ctx, list, doorX) {
   const { R, facadeMats, windowMat, windowMatOff, far } = ctx;
   const w = lot.x1 - lot.x0, d = lot.z1 - lot.z0;
@@ -505,11 +480,9 @@ function addEnterableShell(parent, lot, height, ctx, list, doorX) {
   const doorW = 2.6, doorH = 3.1;
   if (doorX === undefined) doorX = cx;
 
-  // upper mass above the shopfront: one box from door height to the roof keeps the
-  // silhouette identical to a normal building
+  // 门上方楼层主体，保持和普通建筑轮廓一致
   collect(list, BOX, mat, cx, doorH + (height - doorH) / 2 + 0.22, cz, w, height - doorH, d, 0, cast);
-  // ground floor: left and right of the doorway on the south face, full walls on the
-  // other three sides
+  // 一楼：正面门口左右墙体 + 其余三面完整墙体
   const leftW = (doorX - doorW / 2) - lot.x0;
   const rightW = lot.x1 - (doorX + doorW / 2);
   if (leftW > 0.3) collect(list, BOX, mat, lot.x0 + leftW / 2, doorH / 2 + 0.22, lot.z1 - T / 2, leftW, doorH, T, 0, cast);
@@ -518,7 +491,7 @@ function addEnterableShell(parent, lot, height, ctx, list, doorX) {
   collect(list, BOX, mat, lot.x0 + T / 2, doorH / 2 + 0.22, cz, T, doorH, d, 0, cast);
   collect(list, BOX, mat, lot.x1 - T / 2, doorH / 2 + 0.22, cz, T, doorH, d, 0, cast);
 
-  // windows on the upper floors (same treatment as a normal facade)
+  // 上层窗户，和普通建筑立面逻辑一致
   if (!far) {
     const floors = Math.max(0, Math.floor((height - doorH - 2) / 3.6));
     const facades = [
@@ -545,7 +518,7 @@ function addEnterableShell(parent, lot, height, ctx, list, doorX) {
   }
 }
 
-// ------------------------------------------------------------------ detached house
+// ------------------------------------------------------------------ 独栋住宅
 const ROOF_GEO = new THREE.ConeGeometry(0.72, 1, 4);
 const ROOF_MATS = [0x7a3b2e, 0x3d4a5c, 0x5c3a24, 0x4a2f52];
 
@@ -554,21 +527,21 @@ function addHouse(parent, cx, cz, w, d, R, mats, colliders, buildings) {
   const h = (3.4 + R() * 1.4) * BUILDING_HEIGHT_SCALE;
   const wall = mats.wallMats[Math.floor(R() * mats.wallMats.length)];
   collect(list, BOX, wall, cx, h / 2 + 0.22, cz, w, h, d, 0, true);
-  // hip roof (cone with 4 sides, scaled to cover the footprint)
+  // 四坡屋顶，缩放适配房屋占地
   const roofMat = ROOF_MATS[Math.floor(R() * ROOF_MATS.length)];
   collect(list, ROOF_GEO, mats.roofMats[roofMat], cx, h + 0.22 + 1.1, cz, w / 0.72 * 0.78, 2.2, d / 0.72 * 0.78, Math.PI / 4, true);
-  // door + a couple of windows on the street-facing side (+Z)
+  // 临街面：门 + 两扇窗
   collect(list, WIN_GEO, mats.windowMat, cx - w * 0.22, 1.9, cz + d / 2 + 0.04, 1, 1, 1, 0, false);
   collect(list, WIN_GEO, mats.windowMat, cx + w * 0.22, 1.9, cz + d / 2 + 0.04, 1, 1, 1, 0, false);
   collect(list, BOX, mats.doorMat, cx, 1.25, cz + d / 2 + 0.05, 1.1, 2.1, 0.12, 0, false);
-  // small chimney
+  // 小烟囱
   if (R() < 0.5) collect(list, BOX, mats.roofMats[roofMat], cx + w * 0.2, h + 2.0, cz - d * 0.2, 0.6, 1.2, 0.6, 0, false);
 
   colliders.push({ x0: cx - w / 2 + 1, z0: cz - d / 2, x1: cx + w / 2 - 1, z1: cz + d / 2 + 0.35, h });
   buildings.push({ x0: cx - w / 2 + 1, z0: cz - d / 2, x1: cx + w / 2 - 1, z1: cz + d / 2, h });
 }
 
-// ------------------------------------------------------------------ props
+// ------------------------------------------------------------------ 场景道具
 const TRUNK_GEO = new THREE.CylinderGeometry(0.24, 0.34, 1, 6);
 const LEAF_GEO = new THREE.IcosahedronGeometry(1, 0);
 
@@ -604,5 +577,3 @@ function addStreetLamp(parent, x, z, sx, sz, list) {
   collect(list, LAMP_HEAD_GEO, lampHeadMat, x, 6.75, z - sz * 2.0, 1, 1, 1, 0, false);
   collect(list, GLOW_GEO, lampGlowMat, x, 6.6, z - sz * 2.0, 1, 1, 1, 0, false);
 }
-
-

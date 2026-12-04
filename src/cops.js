@@ -1,6 +1,6 @@
-// Foot police: uniformed officers who deploy on the wanted level, chase the
-// player, fire their sidearms, and show a health bar above their heads. Shooting
-// them back drains that bar and eventually takes them down.
+// 步行警察：通缉星级升高时出勤的制服警员，会追击
+// 玩家、开枪射击，并在头顶显示生命条。玩家反击
+// 会扣血，最终将其击倒。
 import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
@@ -67,11 +67,11 @@ export class Cop {
     this.torso.position.y = 0.92;
     g.add(this.torso);
     m(new THREE.BoxGeometry(0.5, 0.62, 0.28), shirt, 0, 0.31, 0, this.torso);
-    // utility belt + badge make the uniform readable at a distance
+    // 腰间装备 + 警徽，让制服在远处也能辨认
     m(new THREE.BoxGeometry(0.52, 0.08, 0.3), dark, 0, 0.03, 0, this.torso);
     m(new THREE.BoxGeometry(0.08, 0.08, 0.02), gold, -0.12, 0.42, 0.15, this.torso);
     this.head = m(new THREE.BoxGeometry(0.27, 0.3, 0.27), skin, 0, 0.78, 0, this.torso);
-    // peaked police cap
+    // 带帽檐的警帽
     m(new THREE.BoxGeometry(0.32, 0.14, 0.32), dark, 0, 0.98, 0, this.torso);
     m(new THREE.BoxGeometry(0.3, 0.04, 0.16), dark, 0, 0.93, 0.16, this.torso);
     m(new THREE.BoxGeometry(0.07, 0.04, 0.02), gold, 0, 0.99, 0.16, this.torso);
@@ -81,7 +81,7 @@ export class Cop {
     this.armR = new THREE.Group(); this.armR.position.set(0.33, 0.56, 0); this.torso.add(this.armR);
     m(new THREE.BoxGeometry(0.13, 0.46, 0.14), shirt, 0, -0.23, 0, this.armR);
 
-    // Sidearm held in the right hand; the barrel points along +Z (model forward).
+    // 右手持配枪，枪管沿 +Z（模型前方）指向
     this.gun = new THREE.Group();
     this.gun.position.set(0.33, 1.2, 0.16);
     g.add(this.gun);
@@ -94,7 +94,7 @@ export class Cop {
     this.legR = new THREE.Group(); this.legR.position.set(0.13, 0.9, 0); g.add(this.legR);
     m(new THREE.BoxGeometry(0.19, 0.84, 0.21), pants, 0, -0.42, 0, this.legR);
 
-    // Health bar: two camera-facing quads, fill stays left-aligned as it shrinks.
+    // 生命条：两个面向相机的面片，扣血时填充始终左对齐。
     this.bar = new THREE.Group();
     this.bar.position.y = 2.16;
     const bgMat = new THREE.MeshBasicMaterial({ color: 0x070b12, transparent: true, opacity: 0.82, depthTest: false });
@@ -145,7 +145,7 @@ export class Cop {
     if (hit) this.onHitPlayer(this.bulletDamage, dx / dist, dz / dist);
   }
 
-  // Returns true when this officer should be removed from the scene.
+  // 该警员是否应从场景中移除时返回 true。
   update(dt, targetPos, wanted) {
     if (this.downed) {
       this.downT += dt;
@@ -178,7 +178,7 @@ export class Cop {
       return this.leaveT > 5;
     }
 
-    // Keep a firing distance: walk in until ~17 m, never shoot through a wall.
+    // 保持射击距离：走到约 17 米内，绝不隔墙开枪。
     if (dist > 17) {
       const step = this.speed * dt;
       const sx = nx * step, sz = nz * step;
@@ -189,7 +189,7 @@ export class Cop {
       this.armL.rotation.x = -s * 0.35;
       this.armR.rotation.x = -0.6 - s * 0.2;
     } else {
-      // planted, both hands up, aim at the player
+      // 站定、双手举起、瞄准玩家
       const breathe = Math.sin(this.phase * 0.35) * 0.012;
       this.legL.rotation.x = 0; this.legR.rotation.x = 0;
       this.armL.rotation.x = -0.5; this.armR.rotation.x = -1.25;
@@ -221,7 +221,7 @@ export class CopManager {
     this.onHitPlayer = opts.onHitPlayer || (() => {});
     this.onDown = opts.onDown || (() => {});
     this.onToast = opts.onToast || (() => {});
-    // 911 callout: officers walk to a reported spot without shooting
+    // 911 报警：警员走向报警点但不开枪
     this.calloutPos = null;
     this.calloutT = 0;
   }
@@ -246,8 +246,8 @@ export class CopManager {
     this.scene.remove(c.group);
   }
 
-  // Sidewalk spot 28–70 m away, clear of buildings, so officers arrive from
-  // down the street rather than materialising on top of the player.
+  // 28–70 米外且避开建筑的人行道点，让警员从街对面走来，
+  // 而不是直接出现在玩家头顶。
   _spawnSpot(target) {
     const lines = this.layout.roadLines;
     const edge = this.layout.roadW * 0.5 + 1.8;

@@ -1,5 +1,5 @@
-// Police pursuit: patrol cars that spawn on the wanted level, chase and ram the
-// player (on foot or in a car), and withdraw once the heat dies down.
+// 警车追捕：通缉时生成的巡逻车，追击并撞击玩家
+// （步行或驾车均可），热度消退后撤离。
 import * as THREE from 'three';
 import { Car } from './car.js';
 
@@ -12,37 +12,37 @@ export class PoliceSystem {
     this.scene = scene;
     this.layout = layout;
     this.colliders = colliders;
-    this.cars = cars;              // shared list so headlights / shooting / minimap see police
+    this.cars = cars;              // 共享列表，让车灯 / 射击 / 小地图都能看到警车
     this.units = [];               // { car, life, ramCd, phase, leaving, leaveT }
     this.onToast = opts.onToast || (() => {});
     this.onRam = opts.onRam || (() => {});
     this.spawnCooldown = 0;
     this._v = new THREE.Vector3();
-    // dispatch: send a unit to a reported location without making the caller
-    // a suspect (used when the player dials 911)
+    // 出勤：把单位派往报警地点，但不把报警人
+    // 变成嫌疑人（玩家拨打 911 时使用）
     this.calloutPos = null;
     this.calloutT = 0;
-    // Police station: patrol cars leave from its garage and return there when
-    // the chase is over. Falls back to the old road-spawn if none is supplied.
+    // 警察局：巡逻车从车库出发，追捕结束后返回。
+    // 未提供警局时回退到旧的道路生成方式。
     this.station = opts.station || null;
   }
 
   get count() { return this.units.length; }
 
-  // Send one patrol car to pos for `duration` seconds. No wanted level needed.
+  // 派一辆巡逻车在 `duration` 秒内前往 pos。不需要通缉星级。
   callout(pos, duration = 26) {
     this.calloutPos = pos.clone();
     this.calloutT = duration;
   }
 
-  // Drop the spawn delay so backup arrives immediately after a report.
+  // 缩短生成延迟，让报警后支援立即到达。
   setAlert() {
     this.spawnCooldown = 0;
   }
 
-  // Dispatch point: prefer a free bay in the station garage, so units are
-  // literally driving out of police HQ toward the crime. Fall back to a road
-  // segment near the target if the station is far away / all bays are taken.
+  // 出勤点：优先选警局车库的空车位，让警车真正
+  // 从警察局总部开向案发地。若警局太远 / 车位占满，
+  // 则回退到目标附近的道路。
   _spawnSpot(target) {
     if (this.station && this.station.exits) {
       const active = this.units.filter((u) => !u.leaving).map((u) => u.car.position);
@@ -52,9 +52,9 @@ export class PoliceSystem {
           e.x > c.x0 - 1.6 && e.x < c.x1 + 1.6 && e.z > c.z0 - 1.6 && e.z < c.z1 + 1.6);
       });
       if (free.length) {
-        // Police HQ is the base for normal dispatch around the spawn area. If
-        // the suspect is far across the map, fall back to a road near them so
-        // backup does not need to cross half the world.
+        // 在出生点周边，警局是常规出勤基地。如果
+        // 嫌疑人在地图另一端，则回退到其附近的道路，
+        // 免得支援要横穿半张地图。
         const hqDist = Math.hypot(this.station.cx - target.x, this.station.cz - target.z);
         if (hqDist < 700) return free[Math.floor(Math.random() * free.length)];
       }
@@ -62,10 +62,10 @@ export class PoliceSystem {
     return this._roadSpot(target);
   }
 
-  // Pick a road segment a comfortable distance away so the car "arrives" from
-  // off in the distance instead of popping into view on top of the player.
-  // Enumerate candidates along every road lane around the player and pick one
-  // at random — far more reliable than rejection sampling on a dense grid.
+  // 选一段距离适中的道路，让车从远处「驶来」，
+  // 而不是直接出现在玩家眼前。
+  // 枚举玩家周围每条车道上的候选点并随机挑一个 —
+  // 比在密集网格上拒绝采样可靠得多。
   _roadSpot(target) {
     const lines = this.layout.roadLines;
     const lane = this.layout.roadW * 0.25;
@@ -88,7 +88,7 @@ export class PoliceSystem {
         }
       }
     }
-    // shuffle so successive spawns come from different directions
+    // 打乱顺序，让连续出勤来自不同方向
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
@@ -119,9 +119,9 @@ export class PoliceSystem {
     return car;
   }
 
-  // Add the black-and-white livery details and a flashing light bar on top of
-  // the base Car model. Boxes added after construction are not merged, which is
-  // fine: there are at most five police cars.
+  // 在基础 Car 模型上添加黑白涂装细节和车顶警灯。
+  // 构造后添加的盒体不会合并，这没关系：
+  // 警车最多五辆。
   _dress(car) {
     const g = car.group;
     const dark = new THREE.MeshStandardMaterial({ color: 0x151a24, roughness: 0.55, metalness: 0.45 });
@@ -132,10 +132,10 @@ export class PoliceSystem {
       parent.add(m);
       return m;
     };
-    // dark door panels + hood stripe over the white body
+    // 白色车身上的深色门板 + 引擎盖条纹
     box(2.04, 0.30, 2.0, dark, 0, 0.74, -0.15);
     box(1.7, 0.04, 0.9, dark, 0, 0.895, 1.75);
-    // roof light bar
+    // 车顶警灯条
     const bar = new THREE.Group();
     bar.position.set(0, 1.52, -0.15);
     g.add(bar);
@@ -150,17 +150,17 @@ export class PoliceSystem {
     car.policeLights = { red, blue, redMat, blueMat, light };
   }
 
-  // Fade an existing unit out: switch it to "leaving", it drives away and is
-  // removed a few seconds later. This avoids cars vanishing instantly when the
-  // last wanted star decays.
+  // 让现有单位淡出：切到「撤离」状态，开走几秒后
+  // 移除。避免最后一颗通缉星消退时警车瞬间消失。
+  // 最后一颗通缉星消退时。
   _retire(u) {
     if (u.leaving) return;
     u.leaving = true;
     u.leaveT = 0;
   }
 
-  // Caught the suspect / call resolved: every unit heads back to the station
-  // instead of vanishing on the spot.
+  // 抓到嫌疑人 / 报警处理完毕：所有单位返回警局，
+  // 而不是原地消失。
   sendAllHome() {
     for (const u of this.units) this._retire(u);
   }
@@ -180,8 +180,8 @@ export class PoliceSystem {
     this.calloutT = 0;
   }
 
-  // targetPos = player position (or the player's car while driving).
-  // A 911 callout overrides the target while no wanted level is active.
+  // targetPos = 玩家位置（驾车时是玩家的车）。
+  // 没有通缉时，911 报警会覆盖目标。
   update(dt, targetPos, wanted) {
     this.calloutT = Math.max(0, this.calloutT - dt);
     const onCallout = this.calloutT > 0 && this.calloutPos;
@@ -191,7 +191,7 @@ export class PoliceSystem {
       : (onCallout ? 1 : 0);
     this.spawnCooldown -= dt;
 
-    // spawn gradually so a high wanted level fills up over a few seconds
+    // 逐步生成，让高通缉星级在几秒内逐渐凑齐
     if (desired > this.units.length && this.spawnCooldown <= 0) {
       const spot = this._spawnSpot(goal);
       if (spot) {
@@ -203,7 +203,7 @@ export class PoliceSystem {
         this.spawnCooldown = 0.4;
       }
     }
-    // more stars than cars? retire the oldest extras
+    // 星比车多？让最早的多余单位撤离
     if (desired < this.units.length) {
       const active = this.units.filter((u) => !u.leaving);
       for (let i = 0; i < active.length - desired; i++) this._retire(active[i]);
@@ -215,8 +215,8 @@ export class PoliceSystem {
       u.ramCd = Math.max(0, u.ramCd - dt);
       if (u.leaving) u.leaveT += dt;
 
-      // Retired units drive back to police HQ instead of vanishing on the spot.
-      // Without a station they simply head away from the suspect as before.
+      // 撤离的单位开回警察局，而不是原地消失。
+      // 没有警局时，仍像以前一样远离嫌疑人。
       const home = this.station?.returnSpot || null;
       const returningHome = u.leaving && home;
       const goalPos = returningHome ? home : goal;
@@ -228,18 +228,18 @@ export class PoliceSystem {
       const dz = away ? -rawDz : rawDz;
       const desiredYaw = Math.atan2(dx, dz);
       const diff = normalizeAngle(desiredYaw - car.yaw);
-      // car forward is (sin yaw, cos yaw); positive steer turns left (toward +X
-      // when facing +Z). Steering straight toward the target means +diff here.
+      // 车头方向是 (sin yaw, cos yaw)；正转向是左转（朝 +Z
+      // 时转向 +X）。直接朝目标转向对应这里的 +diff。
       car.aiSteer = THREE.MathUtils.clamp(diff * 2.2, -0.8, 0.8);
       const speed = Math.abs(car.speed);
-      // Brake early enough to actually reach the bay instead of orbiting it.
+      // 提前刹车，才能真正停进车位而不是绕着它转圈。
       const parkedAtHQ = returningHome && dist < 24;
       car.throttle = parkedAtHQ ? 0 : ((u.leaving || dist > 6 || speed < 10) ? 1 : 0);
       car.brake = parkedAtHQ ? 1 : 0;
       car.handbrake = false;
       car.update(dt, DUMMY_INPUT, 0);
 
-      // flashing red/blue lights
+      // 红蓝闪烁警灯
       u.phase += dt * 9;
       const redOn = Math.sin(u.phase) > 0;
       const pl = car.policeLights;
@@ -248,14 +248,14 @@ export class PoliceSystem {
       pl.light.color.setHex(redOn ? 0xff2040 : 0x2060ff);
       pl.light.intensity = (u.leaving ? 6 : 20);
 
-      // ram the player when close and moving fast
+      // 近距离且高速时撞击玩家
       if (wanted > 0 && !u.leaving && dist < 2.9 && speed > 4 && u.ramCd <= 0) {
         u.ramCd = 1.3;
         this.onRam(rawDx / dist, rawDz / dist, speed);
       }
 
-      // despawn conditions: active units may follow a fleeing suspect a long
-      // way; retired units are removed once they reach the station garage.
+      // 移除条件：在勤单位可以追很远；
+      // 撤离单位到达警局车库后移除。
       const tooFar = !u.leaving && dist > 900;
       const arrivedHome = returningHome && dist < 20;
       const leftWithoutHome = u.leaving && !home && u.leaveT > 4;

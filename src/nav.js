@@ -1,8 +1,8 @@
-// Navigation: place search + road-graph routing + turn-by-turn guidance.
-// Pure data module (no three.js) so routing stays cheap and is easy to test.
-// The graph mirrors the *drivable* world: the 27x27 main grid, the north gate
-// taxiway, both flanks around the giant mountain, the satellite city grid and
-// the second airfield taxiway. Every edge follows open road / open ground.
+// 导航：地点搜索 + 路图寻路 + 逐转弯指引。
+// 纯数据模块（不依赖 three.js），让寻路轻量且易于测试。
+// 路图映射的是「可驾车」世界：27×27 主网格、北门
+// 滑行道、巨山两侧的绕行道、卫星城网格和
+// 第二机场滑行道。每条边都沿开放道路 / 空地。
 
 const keyOf = (x, z) => `${x.toFixed(1)},${z.toFixed(1)}`;
 const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -13,7 +13,7 @@ const ICONS = {
 };
 const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔' };
 
-// ------------------------------------------------------------------ place index
+// ------------------------------------------------------------------ 地点索引
 export function buildPlaces(ctx) {
   const { layout, city2, airfields, WORLD, interiors = [], policeStation = null } = ctx;
   const af1 = airfields[0], af2 = airfields[1];
@@ -23,7 +23,7 @@ export function buildPlaces(ctx) {
     places.push({ id, name, aliases: aliases || [], x, z, kind, icon: ICONS[kind] || '◆', weight });
   };
 
-  // Landmarks get a heavy weight so they win over the 784 street junctions.
+  // 地标权重很高，优先于 784 个街道交叉口。
   add('downtown', '市中心广场', ['市中心', '中心', '广场', '主城', 'downtown', 'center', 'central', 'plaza', 'shizhongxin', 'neon district'], 0, 0, 'landmark', 100);
   add('airport1', '第一机场', ['机场', '飞机场', '第一机场', '北机场', 'airport', 'airfield', 'jichang', 'a1'], af1.start.x, af1.z, 'airport', 100);
   add('mountain', '巨山脚下', ['巨山', '山', '大山', '雪山', 'mountain', 'jushan'], M.x, M.z + M.halfD * 0.82 + 40, 'mountain', 90);
@@ -34,7 +34,7 @@ export function buildPlaces(ctx) {
       policeStation.door.x, policeStation.door.z, 'police', 80);
   }
 
-  // Enterable buildings: route to the door, not the middle of the walls.
+  // 可进入建筑：路线指向门口，而不是墙中央。
   interiors.forEach((it, i) => {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
@@ -63,7 +63,7 @@ export function buildPlaces(ctx) {
     }
   });
 
-  // Every street intersection is addressable: "第5大道与第12街路口".
+  // 每个街道交叉口都可以作为目的地：「第5大道与第12街路口」。
   const L = layout.roadLines;
   for (let i = 0; i < L.length; i++) {
     for (let j = 0; j < L.length; j++) {
@@ -75,7 +75,7 @@ export function buildPlaces(ctx) {
   return places;
 }
 
-// ------------------------------------------------------------------ road graph
+// ------------------------------------------------------------------ 路图
 class MinHeap {
   constructor() { this.a = []; }
   get size() { return this.a.length; }
@@ -124,7 +124,7 @@ export function buildRoadGraph(ctx) {
   };
   const nearestLine = (lines, v) => lines.reduce((best, l) => Math.abs(l - v) < Math.abs(best - v) ? l : best, lines[0]);
 
-  // ---- main 27x27 street grid
+  // ---- 主城 27×27 街道网格
   const L = layout.roadLines;
   for (let i = 0; i < L.length; i++) {
     for (let j = 0; j < L.length; j++) {
@@ -133,7 +133,7 @@ export function buildRoadGraph(ctx) {
     }
   }
 
-  // ---- north gate -> first airfield (same geometry as the city wall gap)
+  // ---- 北门 -> 第一机场（与城墙缺口相同的几何位置）
   const taxiFromX = -382, taxiToX = -304;
   const zAir = af1.z, wallZ = -(layout.half + 6);
   const crossT = (wallZ - (layout.start + 8)) / (zAir - (layout.start + 8));
@@ -145,10 +145,10 @@ export function buildRoadGraph(ctx) {
   link(taxiToX, zAir, af1.start.x, zAir);
   link(af1.start.x, zAir, 0, zAir);
   link(0, zAir, af1.x1 - 30, zAir);
-  // Foot access to the mountain base: branch off the runway, never through the massif.
+  // 步行到山脚：从跑道分叉，绝不穿过山体。
   link(0, zAir, WORLD.mountain.x, WORLD.mountain.z + WORLD.mountain.halfD * 0.82 + 40);
 
-  // ---- mountain bypass on both flanks, linking airfield 1 to satellite city
+  // ---- 两侧绕山道，把第一机场与卫星城连起来
   const M = WORLD.mountain;
   const bypassX = M.halfW + 170;
   const c2SouthZ = city2.cz + Math.max(...city2.roadLines);
@@ -162,7 +162,7 @@ export function buildRoadGraph(ctx) {
     link(bx, c2SouthZ + 60, s * c2EastX, c2SouthZ);
   }
 
-  // ---- satellite city grid
+  // ---- 卫星城街道网格
   const L2x = city2.roadLines.map((l) => city2.cx + l);
   const L2z = city2.roadLines.map((l) => city2.cz + l);
   for (let i = 0; i < L2x.length; i++) {
@@ -172,10 +172,10 @@ export function buildRoadGraph(ctx) {
     }
   }
 
-  // ---- second airfield taxiway
+  // ---- 第二机场滑行道
   const n2z = city2.cz + Math.min(...city2.roadLines);
-  // The satellite grid has no road at x=0; snap to its nearest real street or
-  // the taxiway would hang off an isolated node and the airfield be unreachable.
+  // 卫星网格在 x=0 处没有道路；吸附到最近的真实街道，
+  // 否则滑行道会挂在孤立节点上，机场无法到达。
   const n2x = nearestLine(L2x, 0);
   const txFrom = af2.x0 - 52, txStart = WORLD.airfield2.taxiStartZ, txTo = af2.x0 + 26;
   link(n2x, n2z, txFrom, txStart);
@@ -186,7 +186,7 @@ export function buildRoadGraph(ctx) {
   return nodes;
 }
 
-// Drop waypoints that lie on a straight line so the arrow doesn't jitter.
+// 丢掉位于直线上的途经点，避免箭头抖动。
 function smoothPath(pts) {
   const out = [];
   for (let i = 0; i < pts.length; i++) {
@@ -206,7 +206,7 @@ function smoothPath(pts) {
   return out;
 }
 
-// ------------------------------------------------------------------ navigation
+// ------------------------------------------------------------------ 导航
 export class Navigation {
   constructor(ctx) {
     this.places = buildPlaces(ctx);
@@ -222,7 +222,7 @@ export class Navigation {
 
   search(query, limit = 7) {
     const q = String(query || '').trim().toLowerCase().replace(/\s+/g, '');
-    // Coordinates are a destination too: "120,-340".
+    // 坐标也可以是目的地：「120,-340」。
     const m = q.match(/^(-?\d+(?:\.\d+)?)[,，\s]+(-?\d+(?:\.\d+)?)$/);
     if (m) {
       const x = +m[1], z = +m[2];
@@ -325,8 +325,8 @@ export class Navigation {
     return Math.acos(Math.max(-1, Math.min(1, dot)));
   }
 
-  // Called every frame. `yaw` is the camera yaw used by the minimap:
-  // screen-forward is (-sin(yaw), -cos(yaw)), screen-right is (cos(yaw), -sin(yaw)).
+  // 每帧调用。`yaw` 是小地图使用的相机偏航：
+  // 屏幕前方是 (-sin(yaw), -cos(yaw))，屏幕右方是 (cos(yaw), -sin(yaw))。
   update(pos, yaw) {
     if (!this.active || !this.destination) return null;
     if (dist2D(pos, this.destination) < 22) {
@@ -343,7 +343,7 @@ export class Navigation {
     while (this.wpIndex < this.route.length - 1 && dist2D(pos, this.route[this.wpIndex]) < 14) this.wpIndex++;
     const wp = this.route[Math.min(this.wpIndex, this.route.length - 1)];
 
-    // Find the next real bend and steer toward it (not toward the next micro-node).
+    // 找到下一个真正的弯并朝它走（而不是朝下一个微小节点）。
     let turnIdx = this.wpIndex;
     for (let i = this.wpIndex + 1; i < this.route.length; i++) {
       if (this.turnAngleAt(i) > 0.45) { turnIdx = i; break; }

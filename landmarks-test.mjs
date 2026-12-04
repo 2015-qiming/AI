@@ -1,12 +1,12 @@
-// Regression test for the 888 m / 20-floor landmarks ("中心大厦"):
-//   1. a few landmarks exist, 888 m tall, 20 floors, spread across downtown.
-//   2. each has a walk-in lobby (door / outside / inside / solids / contains).
-//   3. the lift opens a floor panel and goToFloor(n) teleports to any of the
-//      20 observation levels (state.floorY = that level's height), collisions
-//      swapped, and the player does not fall through while the sim runs.
-//   4. number keys pick a floor; Esc closes the panel.
-//   5. navigation finds a landmark by "中心大厦" / name / "888".
-//   6. arrest resets the floor state.
+// 888 米 / 20 层地标（「中心大厦」）回归测试：
+//   1. 存在若干 888 米、20 层、分散在市中心的地标。
+//   2. 每座都有可进入的大堂（door / outside / inside / solids / contains）。
+//   3. 电梯打开楼层面板，goToFloor(n) 传送到任意
+//      20 个观景层（state.floorY = 该层高度），碰撞体切换，
+//      模拟运行时玩家不会掉下去。
+//   4. 数字键选楼层；Esc 关闭面板。
+//   5. 导航可通过「中心大厦」/ 名称 /「888」找到地标。
+//   6. 被捕会重置楼层状态。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,7 +67,7 @@ await ev(`(() => { const g = window.__GAME__;
 })()`);
 await sleep(600);
 
-// ------------------------------------------------------- 1. landmark presence
+// ------------------------------------------------------- 1. 地标存在
 check('landmarks exposed', await ev('Array.isArray(window.__GAME__.landmarks)'));
 const info = await ev(`window.__GAME__.landmarks.map(l => ({
   name: l.name, h: Math.round(l.height), floors: l.totalFloors,
@@ -88,7 +88,7 @@ check('clustered near city centre (<400m)', info.every((l) => Math.hypot(l.cx, l
 check('lobby doorway + lift + solids present',
   info.every((l) => l.hasDoor && l.hasLift && l.solids > 20));
 
-// ------------------------------------------------------- 2. walk-in lobby
+// ------------------------------------------------------- 2. 可进入的大堂
 const lobby = await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[0];
   return {
     containsInside: l.contains({ x: l.inside.x, z: l.inside.z }, -0.2),
@@ -100,7 +100,7 @@ const lobby = await ev(`(() => { const g = window.__GAME__; const l = g.landmark
 check('lobby inside point recognized', lobby.containsInside && lobby.insideAnyAtInside);
 check('outside point not inside footprint', !lobby.containsOutside && !lobby.insideAnyAtOutside);
 
-// ------------------------------------------------------- 3. lift opens floor panel
+// ------------------------------------------------------- 3. 电梯打开楼层面板
 await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[0];
   g.state.floorY = 0; g.state.floorIndex = 0; g.state.interior = l; g.player.colliders = l.solids;
   g.player.position.set(l.elevator.x, 0.12, l.elevator.z + 1.2);
@@ -114,7 +114,7 @@ const panelOpen = await ev(`(() => { const g = window.__GAME__; const l = g.land
 check('landmark lift opens floor panel', panelOpen.open && panelOpen.shown);
 check('panel lists lobby + 20 floors (21 buttons)', panelOpen.buttons === 21, `buttons=${panelOpen.buttons}`);
 
-// ------------------------------------------------------- 4. goToFloor reaches every level
+// ------------------------------------------------------- 4. goToFloor 到达每层
 const floorsToTest = [1, 5, 10, 20];
 for (const n of floorsToTest) {
   const r = await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[0];
@@ -128,20 +128,20 @@ for (const n of floorsToTest) {
   check(`goToFloor(${n}) teleports + closes panel`, r.y === r.want && r.closed && r.interiorIsLandmark);
 }
 
-// Player must not fall through while the sim runs on a high floor
+// 高层运行时玩家不能掉下去
 await sleep(900);
 const yAfter = await ev('window.__GAME__.player.position.y');
 check('player stays on 20F platform (no fall-through)', Math.abs(yAfter - 888) < 1,
   `y=${Math.round(yAfter)}`);
 
-// Back to lobby
+// 返回大堂
 const back = await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[0];
   g.openFloorPanel(l); g.goToFloor(0);
   return { floorY: g.state.floorY, idx: g.state.floorIndex, y: g.player.position.y };
 })()`);
 check('goToFloor(0) returns to lobby', back.floorY === 0 && back.idx === 0 && back.y < 1, `y=${back.y}`);
 
-// ------------------------------------------------------- 5. number keys pick a floor
+// ------------------------------------------------------- 5. 数字键选楼层
 await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[1];
   g.state.floorY = 0; g.state.floorIndex = 0; g.state.interior = l; g.player.colliders = l.solids;
   g.player.position.set(l.elevator.x, 0.12, l.elevator.z + 1.2);
@@ -152,7 +152,7 @@ check('number key 5 selects floor 5', await ev('window.__GAME__.state.floorIndex
   `idx=${await ev('window.__GAME__.state.floorIndex')}`);
 check('number key closes panel', await ev('!window.__GAME__.state.floorOpen'));
 
-// ------------------------------------------------------- 6. navigation
+// ------------------------------------------------------- 6. 导航
 const navFind = await ev(`(() => { const g = window.__GAME__;
   const a = g.nav.search('中心大厦', 7)[0];
   const b = g.nav.search('888', 7)[0];
@@ -163,7 +163,7 @@ check('navigation finds "中心大厦"', !!navFind.byGeneric, `found=${navFind.b
 check('navigation finds "888"', !!navFind.byHeight, `found=${navFind.byHeight}`);
 check('navigation finds landmark by name', !!navFind.byName, `found=${navFind.byName}`);
 
-// ------------------------------------------------------- 7. arrest resets floor
+// ------------------------------------------------------- 7. 被捕重置楼层
 await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[2];
   g.state.floorY = l.deckY; g.state.floorIndex = 20; g.state.interior = l;
   g.arrestPlayer('测试');
@@ -173,8 +173,8 @@ check('arrest clears landmark floor state',
 
 check('no runtime errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
-// ------------------------------------------------------- showcase screenshots
-// Lobby entrance (night) so the glowing name board and glass doors read clearly.
+// ------------------------------------------------------- 展示截图
+// 大堂入口（夜间），让发光招牌和玻璃门清晰可辨。
 await ev(`(() => { const g = window.__GAME__; const l = g.landmarks[0];
   g.state.floorY = 0; g.state.floorIndex = 0; g.state.interior = null; g.player.colliders = g.colliders;
   g.state.time = 20; g.state.paused = true;
@@ -187,7 +187,7 @@ try {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(process.cwd(), 'landmark-lobby.png'), Buffer.from(r.data, 'base64'));
 } catch {}
-// Wide skyline: 888 m towers towering over the 5 shorter downtown towers.
+// 宽广天际线：888 米塔楼俯瞰 5 栋较矮的市中心高楼。
 await ev(`(() => { const g = window.__GAME__;
   g.state.time = 13;
   g.camera.position.set(340, 240, 420);

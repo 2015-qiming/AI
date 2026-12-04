@@ -1,16 +1,16 @@
-// Witness / crime-reporting system.
+// 目击 / 报警系统。
 //
-// When the player commits a crime in view of a citizen, the nearest witnesses
-// stop, face the scene, raise a "calling the police" hand and show a visible
-// alert bubble above their head. After a short delay the report goes through:
-// the wanted level rises and the police are alerted. The player can also place
-// a call (B key / touch button) which dispatches units to the player without
-// making the player a suspect.
+// 玩家在市民面前犯罪时，最近的目击者会停下、
+// 面向现场、举起「正在报警」的手，并在头顶显示
+// 明显的提示气泡。短暂延迟后报警生效：
+// 通缉星级上升、警方进入警戒。玩家也可以自己
+// 拨打电话（B 键 / 触屏按钮），把单位派到玩家身边，
+// 但不会让玩家变成嫌疑人。
 import * as THREE from 'three';
 
-const WITNESS_RADIUS = 42;      // how far a citizen can witness a crime
-const MAX_WITNESSES = 3;        // cap the bubble spam
-const REPORT_DELAY = 2.0;       // seconds of visible "calling" before police react
+const WITNESS_RADIUS = 42;      // 市民能看到犯罪的距离
+const MAX_WITNESSES = 3;        // 限制气泡数量，避免刷屏
+const REPORT_DELAY = 2.0;       // 报警姿势持续多少秒后警方响应
 
 let _bubbleTexture = null;
 function bubbleTexture() {
@@ -18,7 +18,7 @@ function bubbleTexture() {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const g = c.getContext('2d');
-  // rounded alert bubble
+  // 圆角提示气泡
   g.fillStyle = '#101820';
   g.strokeStyle = '#ff4d5e';
   g.lineWidth = 8;
@@ -30,12 +30,12 @@ function bubbleTexture() {
   g.lineTo(r, 104); g.quadraticCurveTo(4, 104, 4, 104 - r);
   g.lineTo(4, r); g.quadraticCurveTo(4, 4, r, 4); g.closePath();
   g.fill(); g.stroke();
-  // big exclamation mark
+  // 大感叹号
   g.fillStyle = '#ff4d5e';
   g.font = 'bold 70px sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('!', 64, 48);
-  // little phone label
+  // 小电话标签
   g.fillStyle = '#ffd24d';
   g.font = 'bold 22px sans-serif';
   g.fillText('报警', 64, 90);
@@ -50,14 +50,14 @@ export class ReportSystem {
     this.onReport = opts.onReport || (() => {});
     this.onToast = opts.onToast || (() => {});
     this.active = [];          // { entity, marker, t, facing, pos }
-    this.batch = null;         // pending reports merged over a short window
-    this.reportCount = 0;      // crimes actually reported by citizens
+    this.batch = null;         // 短时间内合并待处理的报警
+    this.reportCount = 0;      // 真正由市民上报的犯罪次数
     this.callCooldown = 0;
     this.toastCd = 0;
     this.playerCalls = 0;
   }
 
-  // Citizens near a crime raise the alarm. Returns how many witnesses saw it.
+  // 犯罪现场附近的市民举手报警。返回目击者人数。
   witness(crimePos, severity = 1, crowd = []) {
     const nearby = [];
     for (const e of crowd) {
@@ -69,12 +69,12 @@ export class ReportSystem {
     let count = 0;
     for (const { e } of nearby) {
       if (count >= MAX_WITNESSES) break;
-      if (e.report > 0) continue;               // already calling
+      if (e.report > 0) continue;               // 已经在报警
       const dx = crimePos.x - e.position.x, dz = crimePos.z - e.position.z;
       e.report = REPORT_DELAY + Math.random() * 0.5;
       e.reportFacing = Math.atan2(dx, dz);
       e.reportPos = new THREE.Vector3(crimePos.x, 0, crimePos.z);
-      // pose immediately so the call is visible the instant it happens
+      // 立即设置姿势，让报警发生的一瞬间就能看见
       if (e.armR) e.armR.rotation.x = -2.2;
       if (e.armL) e.armL.rotation.x = -0.15;
       const marker = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -92,7 +92,7 @@ export class ReportSystem {
     return count;
   }
 
-  // Player dials 911: units are sent to the player, no wanted level is added.
+  // 玩家拨打 911：单位派往玩家处，不加通缉星级。
   callPolice(pos) {
     if (this.callCooldown > 0) {
       this.onToast(`报警电话繁忙 · ${Math.ceil(this.callCooldown)} 秒后重试`, 'bad', 1500);
@@ -108,15 +108,15 @@ export class ReportSystem {
   update(dt) {
     this.callCooldown = Math.max(0, this.callCooldown - dt);
     this.toastCd = Math.max(0, this.toastCd - dt);
-    // Several citizens calling about the same crime are treated as one report,
-    // so the toast does not spam and the wanted level does not jump too fast.
-    // A short time window groups witnesses whose calls land on different frames.
+    // 多个市民为同一起犯罪报警时视为一次，
+    // 这样提示不会刷屏，通缉星级也不会涨得太快。
+    // 短时间窗口把落在不同帧的报警合并。
     for (let i = this.active.length - 1; i >= 0; i--) {
       const a = this.active[i];
       const e = a.entity;
       a.t -= dt;
-      e.report = Math.max(0, a.t);   // entity reads this to hold the phone pose
-      // marker: gentle bob + pulse so it reads clearly from a distance
+      e.report = Math.max(0, a.t);   // entity 读取这个状态来保持打电话姿势
+      // 标记：轻微浮动 + 脉动，远处也清晰
       if (a.marker && e.group) {
         a.marker.position.y = 2.65 + Math.sin(performance.now() * 0.008 + i) * 0.12;
         a.marker.material.opacity = 0.75 + Math.sin(performance.now() * 0.012 + i) * 0.25;

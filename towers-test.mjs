@@ -1,10 +1,10 @@
-// Regression test for downtown skyscrapers:
-//   1. exactly 5 towers exist, clustered near the city centre (0,0), each tall.
-//   2. each has a walk-in lobby (door / outside / inside / solids / contains).
-//   3. riding the lift teleports the player to the roof deck (state.floorY = deckY)
-//      and back to the lobby (state.floorY = 0), with collisions swapped.
-//   4. standing on the deck keeps the player at deck height (no fall-through).
-//   5. navigation can find a tower by name / "观景台".
+// 市中心高楼回归测试：
+//   1. 恰好 5 栋高楼，聚集在市中心 (0,0) 附近，每栋都很高。
+//   2. 每座都有可进入的大堂（door / outside / inside / solids / contains）。
+//   3. 坐电梯把玩家传送到楼顶平台（state.floorY = deckY）
+//      再回到大堂（state.floorY = 0），碰撞体随之切换。
+//   4. 站在平台上时玩家保持在平台高度（不会掉下去）。
+//   5. 导航可按名称 /「观景台」找到高楼。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +57,7 @@ await ev(`(() => { const g = window.__GAME__;
 })()`);
 await sleep(600);
 
-// ------------------------------------------------------- 1. tower presence
+// ------------------------------------------------------- 1. 高楼存在
 check('towers exposed', await ev('Array.isArray(window.__GAME__.towers)'));
 const tinfo = await ev(`window.__GAME__.towers.map(t => ({
   name: t.name, h: Math.round(t.deckY), isTower: t.isTower,
@@ -74,7 +74,7 @@ check('all have distinct names', names.size === 5, [...names].join('/'));
 check('lobby doorway + lift + roof deck present',
   tinfo.every((t) => t.hasDoor && t.hasLift && t.hasRoof && t.solids > 8));
 
-// ------------------------------------------------------- 2. walk-in lobby
+// ------------------------------------------------------- 2. 可进入的大堂
 const t0 = await ev(`(() => { const g = window.__GAME__; const t = g.towers[0];
   const insideSpot = { x: t.inside.x, z: t.inside.z };
   const outsideSpot = { x: t.outside.x, z: t.outside.z };
@@ -90,8 +90,8 @@ check('outside point not inside footprint', !t0.containsOutside);
 check('insideAny finds tower at lobby point', t0.insideAnyAtInside);
 check('insideAny empty on the street', !t0.insideAnyAtOutside);
 
-// ------------------------------------------------------- 3. elevator up/down
-// Put the player physically inside the first tower's lobby, then ride the lift.
+// ------------------------------------------------------- 3. 电梯上下
+// 把玩家实际放进第一栋楼的大堂，然后坐电梯。
 await ev(`(() => { const g = window.__GAME__; const t = g.towers[0];
   g.state.floorY = 0; g.state.interior = t; g.player.colliders = t.solids;
   g.player.position.set(t.elevator.x, 0.12, t.elevator.z + 1.2);
@@ -111,7 +111,7 @@ check('interior stays the tower on the roof', upRes.interiorIsTower);
 check('nearElevator finds roof exit', await ev(`(() => { const g = window.__GAME__;
   return !!g.nearElevator(g.player.position, 3.2); })()`));
 
-// Let the game loop run: the player must NOT fall through the deck.
+// 让游戏循环运行：玩家绝不能从平台掉下去。
 await sleep(900);
 const yAfter = await ev('window.__GAME__.player.position.y');
 check('player stays on deck (no fall-through)', Math.abs(yAfter - upRes.deckY) < 0.5,
@@ -125,7 +125,7 @@ const downRes = await ev(`(() => { const g = window.__GAME__; const t = g.towers
 check('lift returns to lobby (floorY=0)', downRes.floorY === 0);
 check('player back at lobby height', downRes.y < 1 && downRes.atLift, `y=${downRes.y}`);
 
-// ------------------------------------------------------- 4. E-key interaction
+// ------------------------------------------------------- 4. E 键交互
 const waitFor = async (expr, timeoutMs = 8000) => {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
@@ -142,11 +142,11 @@ await ev(`(() => { const g = window.__GAME__; const t = g.towers[2];
 })()`);
 check('E at lobby lift rides up', await waitFor('window.__GAME__.state.floorY > 0.5'),
   `floorY=${await ev('Math.round(window.__GAME__.state.floorY)')}`);
-// tap again to come down
+// 再按一次下来
 await ev(`window.__GAME__.input.tap('KeyE')`);
 check('E at roof lift rides down', await waitFor('window.__GAME__.state.floorY === 0'));
 
-// ------------------------------------------------------- 5. navigation search
+// ------------------------------------------------------- 5. 导航搜索
 const navFind = await ev(`(() => { const g = window.__GAME__;
   const first = g.towers[0].name;
   const a = g.nav.search(first, 7)[0];
@@ -156,7 +156,7 @@ const navFind = await ev(`(() => { const g = window.__GAME__;
 check('navigation finds tower by name', navFind.byName, `found=${navFind.byName}`);
 check('navigation finds "观景台"', navFind.byView, `found=${navFind.byView}`);
 
-// ------------------------------------------------------- 6. arrest resets floor
+// ------------------------------------------------------- 6. 被捕重置楼层
 await ev(`(() => { const g = window.__GAME__; const t = g.towers[1];
   g.state.floorY = t.deckY; g.state.interior = t;
   g.arrestPlayer('测试');
@@ -165,8 +165,8 @@ check('arrest clears tower floor state', await ev('window.__GAME__.state.floorY 
 
 check('no runtime errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
-// Showcase shot: pause the sim and manually frame the central tower's lobby
-// entrance so the glowing name board + glass doors are legible.
+// 展示截图：暂停模拟并手动取景中央高楼的大堂
+// 入口，让发光招牌 + 玻璃门清晰可读。
 await ev(`(() => { const g = window.__GAME__; const t = g.towers[0];
   g.state.floorY = 0; g.state.interior = null; g.player.colliders = g.colliders;
   g.state.time = 12; g.state.paused = true;
@@ -179,7 +179,7 @@ try {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(process.cwd(), 'tower-lobby.png'), Buffer.from(r.data, 'base64'));
 } catch {}
-// Skyline shot: wide view of all 5 towers from above the street.
+// 天际线截图：从街道上方俯瞰全部 5 栋高楼。
 await ev(`(() => { const g = window.__GAME__;
   g.camera.position.set(190, 95, 200);
   g.camera.lookAt(0, 55, 0);

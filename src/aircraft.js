@@ -1,25 +1,25 @@
-// Aircraft: a small prop plane with semi-realistic flight physics.
+// 飞机：一架小型螺旋桨飞机，采用半真实飞行物理。
 //
-// The important bit is that it starts on the ground and has to fly: thrust
-// accelerates the airframe along the runway, lift grows with dynamic pressure
-// (q = 1/2 rho v^2) and angle of attack, and the wings only break free from the
-// ground once lift exceeds weight. Past the critical angle the wing stalls and
-// lift collapses; banking produces a coordinated turn (yaw rate = g tan(bank)/v).
+// 关键是它必须从地面起飞：推力
+// 沿跑道加速机身，升力随动压
+// （q = 1/2 rho v^2）和迎角增大，只有当升力超过重量时机翼才会离地。
+// 超过临界迎角后机翼失速、升力骤降；压坡度会产生协调转弯
+// （偏航角速度 = g tan(坡度)/v）。
 import * as THREE from 'three';
 
-const RHO = 1.225;      // air density at sea level, kg/m^3
+const RHO = 1.225;      // 海平面空气密度，单位 kg/m^3
 const GRAVITY = 9.81;
-const CRITICAL_AOA = 0.34; // ~19.5 degrees
+const CRITICAL_AOA = 0.34; // 约 19.5 度
 
-// ------------------------------------------------------------------ airfield
-// A 660 m runway just outside the north edge of the city, linked back to the
-// road grid by a short taxiway. Everything is plain geometry, no assets.
+// ------------------------------------------------------------------ 机场
+// 城市北缘外的一条 660 米跑道，通过一段短滑行道接回
+// 道路网。全部用基础几何体绘制，不依赖外部素材。
 export function createAirfield(scene, layout, opts = {}) {
   const group = new THREE.Group();
   group.name = opts.name || 'airfield';
   scene.add(group);
 
-  // opts lets a second airfield be placed independently of the main city layout.
+  // opts 允许第二座机场独立于主城市布局放置。
   const z = opts.z ?? (layout.start - 74);
   const x0 = opts.x0 ?? -330, x1 = opts.x1 ?? 330;
   const len = x1 - x0, mid = (x0 + x1) / 2, width = 46;
@@ -40,28 +40,28 @@ export function createAirfield(scene, layout, opts = {}) {
     return m;
   };
 
-  // runway slab + shoulders
+  // 跑道道面 + 两侧路肩
   box(len, 0.06, width, asphalt, mid, 0.015, z);
   box(len + 10, 0.04, width + 8, dark, mid, 0.005, z);
-  // centre-line dashes
+  // 中心线虚线
   for (let x = x0 + 22; x < x1 - 18; x += 18) box(8, 0.02, 0.55, paint, x, 0.055, z);
-  // threshold bars at both ends
+  // 两端的跑道入口标线
   for (const end of [x0 + 12, x1 - 12]) {
     for (let k = -4; k <= 4; k++) box(1.1, 0.02, 4.2, paint, end, 0.055, z + k * 4.6);
   }
-  // edge lights
+  // 跑道边灯
   for (let x = x0 + 10; x <= x1 - 10; x += 30) {
     box(0.55, 0.22, 0.55, glow, x, 0.16, z - width / 2 + 1.2);
     box(0.55, 0.22, 0.55, redGlow, x, 0.16, z + width / 2 - 1.2);
   }
-  // taxiway connecting the runway to the western city road
+  // 连接跑道与城西道路的滑行道
   const from = new THREE.Vector2(opts.taxiFromX ?? -382, opts.taxiStartZ ?? (layout.start + 8));
   const to = new THREE.Vector2(x0 + 26, z);
   const taxi = box(from.distanceTo(to), 0.05, 13, asphalt,
     (from.x + to.x) / 2, 0.01, (from.y + to.y) / 2);
   taxi.rotation.y = -Math.atan2(to.y - from.y, to.x - from.x);
 
-  // hangar + control tower: useful visual landmarks when flying back
+  // 机库与塔台：返航时有用的视觉地标
   box(46, 13, 34, dark, x0 - 30, 6.5, z - 44);
   box(48, 1.2, 36, new THREE.MeshStandardMaterial({ color: 0x455264, roughness: 0.8 }), x0 - 30, 13.4, z - 44);
   box(9, 26, 9, dark, x0 - 34, 13, z + 38);
@@ -69,16 +69,16 @@ export function createAirfield(scene, layout, opts = {}) {
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8), redGlow);
   beacon.position.set(x0 - 34, 30, z + 38);
   group.add(beacon);
-  // tall beacon mast, visible from the city so the airfield is easy to find
+  // 高耸的信标桅杆，从城里也能看到，方便找到机场
   box(0.5, 58, 0.5, dark, x0 - 60, 29, z);
   const top = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 8), glow);
   top.position.set(x0 - 60, 59, z);
   group.add(top);
 
-  // ---- airfield floodlights ------------------------------------------------
-  // Self-lit lamp heads stay visible in daylight; a handful of real point
-  // lights provide a warm pool of light around both runways at night.
-  // main.js drives `intensity` from day/night via userData.day + userData.night.
+  // ---- 机场泛光灯 ------------------------------------------------
+  // 自发光灯头在白天也清晰可见；少量真实点光源
+  // 在夜间为两条跑道周围投下暖色光池。
+  // main.js 通过 userData.day + userData.night 控制 `intensity`。
   const lampHousing = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.55, metalness: 0.55 });
   const lampFace = new THREE.MeshBasicMaterial({ color: 0xfff3d2 });
   const lights = [];
@@ -92,7 +92,7 @@ export function createAirfield(scene, layout, opts = {}) {
     return l;
   };
 
-  // ten masts per runway (five per side), four of them with a real light source
+  // 每条跑道十根灯杆（每侧五根），其中四根带真实光源
   const mastXs = [0.1, 0.3, 0.5, 0.7, 0.9].map((t) => x0 + len * t);
   for (const side of [-1, 1]) {
     const mz = z + side * (width / 2 + 9);
@@ -107,7 +107,7 @@ export function createAirfield(scene, layout, opts = {}) {
       }
     });
   }
-  // taxiway guide lamps down the centreline (cheap emissive geometry)
+  // 沿中心线布置的滑行道引导灯（低成本自发光几何体）
   const guideSteps = Math.max(3, Math.floor(from.distanceTo(to) / 24));
   for (let s = 1; s < guideSteps; s++) {
     const t = s / guideSteps;
@@ -115,11 +115,11 @@ export function createAirfield(scene, layout, opts = {}) {
     guide.position.set(from.x + (to.x - from.x) * t, 0.3, from.y + (to.y - from.y) * t);
     group.add(guide);
   }
-  // apron wash around the hangar / control tower, plus the tower's red beacon
+  // 机库 / 塔台周围的停机坪照明，以及塔顶红色信标
   addLight(0xffd9a0, 12, 700, 100, x0 - 32, 11, z + 8);
   addLight(0xff5064, 8, 420, 90, x0 - 34, 30, z + 38);
 
-  const planeOffset = opts.planeOffset ?? 0; // x shift so planes sit over this runway
+  const planeOffset = opts.planeOffset ?? 0; // X 轴偏移，让飞机正好停在这条跑道上
   return {
     group, z, x0, x1, width, beacon: top, lights, lampCount: mastXs.length * 2,
     start: { x: -248 + planeOffset, z: z - 7, yaw: Math.PI / 2 },
@@ -127,7 +127,7 @@ export function createAirfield(scene, layout, opts = {}) {
   };
 }
 
-// ------------------------------------------------------------------ aircraft
+// ------------------------------------------------------------------ 飞机
 export class Aircraft {
   constructor(scene, opts = {}) {
     this.scene = scene;
@@ -135,30 +135,30 @@ export class Aircraft {
     this._color = opts.color ?? 0xdfe6ef;
     this.position = new THREE.Vector3(opts.x ?? 0, 0, opts.z ?? 0);
     this.velocity = new THREE.Vector3();
-    this.yaw = opts.yaw ?? Math.PI / 2;   // +PI/2 = face +X (down the runway)
-    this.pitch = 0;                       // nose-up positive
-    this.roll = 0;                        // right-wing-down positive
+    this.yaw = opts.yaw ?? Math.PI / 2;   // +PI/2 = 朝向 +X（沿跑道方向）
+    this.pitch = 0;                       // 机头抬起为正
+    this.roll = 0;                        // 右翼下沉为正
     this.throttle = 0;
     this.speed = 0;
-    this.aoa = 0;                         // angle of attack, radians
-    this.cl = 0;                          // current lift coefficient
+    this.aoa = 0;                         // 迎角，弧度
+    this.cl = 0;                          // 当前升力系数
     this.onGround = true;
     this.gearDown = true;
     this.occupied = false;
     this.isAI = false;
     this.isPlane = true;
-    this.headlightCones = [];             // the day/night loop calls setHeadlights on every vehicle
+    this.headlightCones = [];             // 昼夜循环会为每辆车调用 setHeadlights
     this.colliders = opts.colliders || [];
     this.onCrash = opts.onCrash || (() => {});
-    // Home spawn (set by the caller to this plane's own airfield) and world radius
-    // for out-of-bounds recovery. Defaults preserve the original single-airport case.
+    // 出生点（由调用方设为该飞机所属机场）以及越界恢复用的
+    // 世界半径。默认值保持原来单一机场的行为。
     this.home = opts.home || { x: opts.x ?? 0, z: opts.z ?? 0, yaw: this.yaw };
     this.worldLimit = opts.worldLimit ?? 830;
     this.halfW = 6.6;
     this.halfL = 6.0;
 
-    // Airframe numbers tuned so a 30 m/s (108 km/h) rotation and a ~75 m
-    // ground roll feel right while remaining physically self-consistent.
+    // 机体参数经过调校：30 m/s（108 km/h）抬轮、约 75 米
+    // 滑跑距离手感自然，同时保持物理自洽。
     this.mass = 1150;
     this.wingArea = 17.5;
     this.maxThrust = 9400;
@@ -191,7 +191,7 @@ export class Aircraft {
       return m;
     };
 
-    // fuselage, nose and tail
+    // 机身、机头与机尾
     box(1.7, 1.4, 8.4, bodyMat, 0, 1.55, 0);
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.87, 2.3, 10), bodyMat);
     nose.rotation.x = Math.PI / 2;
@@ -201,22 +201,22 @@ export class Aircraft {
     box(0.22, 0.08, 7.6, trimMat, 0, 2.26, 0);
     box(1.72, 0.28, 0.5, trimMat, 0, 1.35, -2.6);
 
-    // wings with a slight dihedral
+    // 带上反角的机翼
     for (const s of [-1, 1]) {
       const wing = box(6.7, 0.24, 2.15, lightMat, s * 3.85, 1.48, 0.35);
       wing.rotation.z = -s * 0.055;
       const tipMat = new THREE.MeshBasicMaterial({ color: s < 0 ? 0xff3b54 : 0x39ff88 });
       box(0.24, 0.16, 0.8, tipMat, s * 7.1, 1.65, 0.35);
     }
-    // tailplane + vertical fin
+    // 水平尾翼 + 垂直尾翼
     box(4.8, 0.18, 1.5, lightMat, 0, 1.66, -4.0);
     const fin = box(0.2, 2.0, 1.6, trimMat, 0, 2.45, -4.1);
     fin.rotation.x = -0.12;
-    // canopy
+    // 座舱盖
     box(1.18, 0.72, 2.2, glassMat, 0, 2.26, 0.9);
     box(1.22, 0.1, 0.16, darkMat, 0, 2.58, 1.9);
 
-    // propeller: hub + two blades, spun in update()
+    // 螺旋桨：桨毂 + 两片桨叶，在 update() 中旋转
     this.propeller = new THREE.Group();
     this.propeller.position.set(0, 1.55, 6.35);
     g.add(this.propeller);
@@ -232,7 +232,7 @@ export class Aircraft {
     disk.position.z = 0.12;
     this.propeller.add(disk);
 
-    // tricycle landing gear
+    // 前三点式起落架
     const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.26, 12);
     wheelGeo.rotateZ(Math.PI / 2);
     this.wheels = [];
@@ -252,7 +252,7 @@ export class Aircraft {
     return this._color ?? 0xdfe6ef;
   }
 
-  setHeadlights() { /* aircraft have nav lights instead */ }
+  setHeadlights() { /* 飞机改用航行灯代替 */ }
 
   getSpeedKmh() { return this.velocity.length() * 3.6; }
   get gear() { return `T${String(Math.round(this.throttle * 100)).padStart(2, '0')}`; }
@@ -263,7 +263,7 @@ export class Aircraft {
     return out.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
   }
 
-  // Lift acts along the banked "up" vector, so banking really does turn the plane.
+  // 升力沿压坡度后的「上」方向作用，所以压坡度真的能让飞机转弯。
   upVector(out = new THREE.Vector3()) {
     const fwd = this.forward(_f);
     const right = _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -303,7 +303,7 @@ export class Aircraft {
     this.group.position.copy(this.position);
   }
 
-  // --------------------------------------------------------------- physics
+  // --------------------------------------------------------------- 物理
   update(dt, input, camYaw) {
     const steps = Math.min(16, Math.max(1, Math.ceil(dt / (1 / 120))));
     for (let i = 0; i < steps; i++) this._step(dt / steps, input);
@@ -317,7 +317,7 @@ export class Aircraft {
     if (this.occupied && hasInput) {
       const ax = input.axisX || 0, ay = input.axisY || 0;
       if (Math.abs(ax) > 0.08 || Math.abs(ay) > 0.08) {
-        // analogue: joystick Y is the throttle lever, X is roll / nosewheel steer
+        // 模拟量：摇杆 Y 是油门杆，X 是滚转 / 前轮转向
         throttleTarget = THREE.MathUtils.clamp(ay, 0, 1);
         rollCmd = THREE.MathUtils.clamp(ax, -1, 1);
       } else {
@@ -326,13 +326,13 @@ export class Aircraft {
         if (down('KeyA')) rollCmd -= 1;
         if (down('KeyD')) rollCmd += 1;
       }
-      // pitch is independent of the throttle source (touch uses on-screen pitch
-      // buttons while the joystick still supplies throttle/roll)
+      // 俯仰独立于油门来源（触屏使用屏幕上的俯仰按钮，
+      // 摇杆仍负责油门 / 滚转）
       if (down('ArrowUp')) pitchCmd += 1;
       if (down('ArrowDown')) pitchCmd -= 1;
       brake = down('Space');
     }
-    // spool-up / spool-down: engines do not change thrust instantly
+    // 发动机转速上升 / 下降：推力不会瞬间变化
     const rate = throttleTarget > this.throttle ? 0.65 : 1.1;
     this.throttle += THREE.MathUtils.clamp(throttleTarget - this.throttle, -dt * rate, dt * rate);
     this.throttle = THREE.MathUtils.clamp(this.throttle, 0, 1);
@@ -344,8 +344,8 @@ export class Aircraft {
       .addScaledVector(right, Math.sin(this.roll)).normalize();
 
     let speed = this.velocity.length();
-    // Angle of attack = nose attitude minus flight path angle. Positive means
-    // the airflow meets the wing from below, which is what generates lift.
+    // 迎角 = 机头姿态减去航迹角。为正表示
+    // 气流从下方吹向机翼，这正是产生升力的原因。
     let aoa = 0;
     if (speed > 2) aoa = THREE.MathUtils.clamp(-Math.asin(THREE.MathUtils.clamp(this.velocity.dot(up) / speed, -1, 1)), -0.7, 0.7);
 
@@ -363,17 +363,17 @@ export class Aircraft {
     if (speed > 0.5) force.addScaledVector(_dir.copy(this.velocity).divideScalar(speed), -q * this.wingArea * cd);
     force.y -= this.mass * GRAVITY;
     this.velocity.addScaledVector(force, dt / this.mass);
-    // keep the simulation tame after a bad impact
+    // 严重撞击后让模拟保持可控
     const vmax = 150;
     if (this.velocity.length() > vmax) this.velocity.setLength(vmax);
 
-    // ---- attitude control
+    // ---- 姿态控制
     if (this.onGround) {
-      // nosewheel steering only works while rolling; no aerial rolls on the runway
+      // 前轮转向只在滚动时有效；跑道上不能做空中滚转
       const steerRate = 0.85 * Math.min(1, speed / 8);
       this.yaw += rollCmd * steerRate * dt;
       this.roll = THREE.MathUtils.damp(this.roll, 0, 8, dt);
-      // rotation: hold the nose down until the wing can actually fly
+      // 抬轮：先压住机头，等机翼真正能飞起来
       const canRotate = speed > 27;
       const targetPitch = (canRotate && pitchCmd > 0) ? 0.24 : 0;
       this.pitch = THREE.MathUtils.damp(this.pitch, targetPitch, 3.2, dt);
@@ -382,16 +382,16 @@ export class Aircraft {
       else this.roll = THREE.MathUtils.damp(this.roll, 0, 0.55, dt);
       if (pitchCmd) this.pitch = THREE.MathUtils.clamp(this.pitch + pitchCmd * dt * 0.62, -0.45, 0.52);
       else this.pitch = THREE.MathUtils.damp(this.pitch, 0, 0.3, dt);
-      // coordinated turn: bank angle determines the turn rate, not rudder input
+      // 协调转弯：转弯率由坡度决定，而不是方向舵输入
       this.yaw += (GRAVITY * Math.tan(this.roll) / Math.max(speed, 12)) * dt;
     }
-    // never let the airframe tumble past inverted
+    // 绝不让机体翻滚到倒飞之后
     this.pitch = THREE.MathUtils.clamp(this.pitch, -0.6, 0.6);
     this.roll = THREE.MathUtils.clamp(this.roll, -1.05, 1.05);
 
     this.position.addScaledVector(this.velocity, dt);
 
-    // ---- ground contact / wheels
+    // ---- 地面接触 / 车轮
     const wasAirborne = !this.onGround;
     if (this.position.y <= 0) {
       this.position.y = 0;
@@ -408,13 +408,13 @@ export class Aircraft {
         this.velocity.x *= k;
         this.velocity.z *= k;
       }
-      // roll the nose over and level the wings once back on the runway
+      // 回到跑道后把机头放平、机翼摆正
       if (this.pitch > 0 && this.velocity.length() < 24) this.pitch = THREE.MathUtils.damp(this.pitch, 0, 4, dt);
     } else {
       this.onGround = false;
     }
 
-    // ---- buildings / out of bounds
+    // ---- 建筑 / 越界
     if (this.position.y < 22) {
       for (const c of this.colliders) {
         if (this.position.x > c.x0 - 3 && this.position.x < c.x1 + 3 &&
@@ -436,7 +436,7 @@ export class Aircraft {
     this.speed = this.velocity.length();
     if (this._crashCd > 0) this._crashCd -= dt;
 
-    // ---- visuals
+    // ---- 外观
     this.group.position.copy(this.position);
     this.group.rotation.set(-this.pitch, this.yaw, -this.roll, 'YXZ');
     this.propSpin += dt * (7 + this.throttle * 46 + this.speed * 0.25);

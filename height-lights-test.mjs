@@ -1,5 +1,5 @@
-// Regression test: ordinary buildings (main city + satellite city) are 65% taller
-// and both airfields are surrounded by working floodlights.
+// 回归测试：普通建筑（主城 + 卫星城）高度提升 65%，
+// 且两个机场周围都有正常工作的泛光灯。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,7 +66,7 @@ await ev(`(() => { const g = window.__GAME__;
 })()`);
 await sleep(800);
 
-// --------------------------------------------------------------- building heights
+// --------------------------------------------------------------- 建筑高度
 const heights = await ev(`(() => { const g = window.__GAME__;
   const main = g.city.buildings.map((b) => b.h);
   const sat = g.city2.buildings.map((b) => b.h);
@@ -84,7 +84,7 @@ check('building colliders match visual heights', heights.mismatched === 0, `mism
 check('heights stay within expected range', heights.mainMax < 210 && heights.satMax < 110,
   `main=${heights.mainMax.toFixed(1)} sat=${heights.satMax.toFixed(1)}`);
 
-// --------------------------------------------------------------- airfield lights
+// --------------------------------------------------------------- 机场灯光
 const lights = await ev(`(() => { const g = window.__GAME__;
   return g.airfields.map((a) => {
     let point = 0, emissive = 0, masts = 0;
@@ -103,7 +103,7 @@ check('runway floodlight masts and lamp heads exist', lights.every((a) => a.mast
   lights.map((a) => `${a.name}:${a.masts}masts/${a.emissive}lamps`).join(', '));
 check('lights illuminate the airport apron', lights.every((a) => a.distances.every((d) => d >= 70)), '');
 
-// --------------------------------------------------------------- day / night drive
+// --------------------------------------------------------------- 昼夜驱动
 await ev('(() => { window.__GAME__.state.time = 12; })()');
 await waitFor('window.__GAME__.airfields[0].lights[0].intensity < 30');
 const day = await ev('window.__GAME__.airfields[0].lights[0].intensity');
@@ -112,7 +112,7 @@ await waitFor('window.__GAME__.airfields[0].lights[0].intensity > 900');
 const night = await ev('window.__GAME__.airfields[0].lights[0].intensity');
 check('floodlights brighten at night', night > day * 3, `day=${day.toFixed(1)} night=${night.toFixed(1)}`);
 
-// --------------------------------------------------------------- screenshots
+// --------------------------------------------------------------- 截图
 await ev('(() => { window.__GAME__.state.paused = false; window.__GAME__.state.time = 21; })()');
 await waitFor('window.__GAME__.airfields[0].lights[0].intensity > 900');
 await ev(`(() => { const g = window.__GAME__; const a = g.airfield;

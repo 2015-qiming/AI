@@ -1,6 +1,6 @@
-// Interiors: a handful of enterable buildings with floors, walls, doors, and props.
-// Each interior owns its own solid list so it can be added/removed from the world
-// collision set as the player steps through the door.
+// 室内：少量可进入建筑，带楼层、墙壁、门和陈设。
+// 每个室内空间拥有自己的实体列表，玩家进门 / 出门时可以
+// 把它加入 / 移出世界碰撞集合。
 import * as THREE from 'three';
 import { CITY } from './city.js';
 
@@ -32,19 +32,19 @@ function mats() {
   _mats.lamp = new THREE.MeshBasicMaterial({ color: 0xfff2d0 });
   _mats.garage = new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.9 });
   _mats.restroom = new THREE.MeshStandardMaterial({ color: 0xb8c4c8, roughness: 0.7 });
-  // shopfront dressing
+  // 店面装饰
   _mats.sign = new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.6, metalness: 0.3 });
   _mats.signGlow = new THREE.MeshStandardMaterial({
     color: 0x0d1b26, emissive: 0x2fd8f0, emissiveIntensity: 0.85, roughness: 0.4,
   });
-  // warm glow spilling out of the doorway so the entrance reads from the street
+  // 门口溢出的暖光，让入口在街上就能看清
   _mats.doorGlow = new THREE.MeshBasicMaterial({ color: 0xffdcae });
   _mats.window = new THREE.MeshStandardMaterial({
     color: 0x0e1a24, emissive: 0x223040, emissiveIntensity: 0.9,
     roughness: 0.08, metalness: 0.9,
   });
   _mats.awning = new THREE.MeshStandardMaterial({ color: 0x8f2438, roughness: 0.85 });
-  // bedroom dressing
+  // 卧室装饰
   _mats.bedFrame = new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.85 });
   _mats.bedSheet = new THREE.MeshStandardMaterial({ color: 0xdde6ef, roughness: 0.95 });
   _mats.bedBlanket = new THREE.MeshStandardMaterial({ color: 0x2f6f8a, roughness: 0.92 });
@@ -53,8 +53,8 @@ function mats() {
   return _mats;
 }
 
-// Build one interior. `spec.height` is the exterior building height so the player
-// can stand "inside" the same footprint the city already renders.
+// 构建一个室内空间。`spec.height` 是外观建筑的高度，让玩家
+// 能站在城市已经渲染出的同一占地范围内。
 export function createInterior(scene, spec) {
   const M = mats();
   const { x0, z0, x1, z1, height } = spec;
@@ -64,9 +64,9 @@ export function createInterior(scene, spec) {
   group.name = nextId();
   scene.add(group);
 
-  const solids = [];      // interior-only colliders {x0,z0,x1,z1}
-  const beds = [];        // sleepable beds: { position, yaw }
-  let register = null;    // shop cash register: { position, cash, robbed }
+  const solids = [];      // 仅室内有效的碰撞体 {x0,z0,x1,z1}
+  const beds = [];        // 可睡觉的床：{ position, yaw }
+  let register = null;    // 商店收银台：{ position, cash, robbed }
   const addSolid = (ax, az, bx, bz) => solids.push({
     x0: Math.min(ax, bx), x1: Math.max(ax, bx),
     z0: Math.min(az, bz), z1: Math.max(az, bz),
@@ -80,22 +80,22 @@ export function createInterior(scene, spec) {
     return m;
   };
 
-  // ---- shell: floor, ceiling, four walls (front wall has the doorway)
+  // ---- 外壳：地板、天花板、四面墙（前墙留门洞）
   box(w, 0.12, d, spec.tileFloor ? M.floorTile : M.floor, cx, 0.06, cz);
   box(w, 0.2, d, M.ceiling, cx, WALL_H, cz);
 
-  const T = 0.4;               // wall thickness
+  const T = 0.4;               // 墙厚
   const doorHalf = DOOR_W / 2;
-  // side walls
+  // 侧墙
   box(T, WALL_H, d, M.wall, x0 + T / 2, WALL_H / 2, cz);
   box(T, WALL_H, d, M.wall, x1 - T / 2, WALL_H / 2, cz);
   addSolid(x0, z0, x0 + T, z1);
   addSolid(x1 - T, z0, x1, z1);
-  // back wall
+  // 后墙
   box(w, WALL_H, T, M.wall, cx, WALL_H / 2, z0 + T / 2);
   addSolid(x0, z0, x1, z0 + T);
 
-  // front wall (+Z) split around the doorway
+  // 前墙（+Z）在门洞处断开
   const doorX = spec.doorX ?? cx;
   const leftW = (doorX - doorHalf) - x0;
   const rightW = x1 - (doorX + doorHalf);
@@ -107,33 +107,33 @@ export function createInterior(scene, spec) {
     box(rightW, WALL_H, T, M.wall, x1 - rightW / 2, WALL_H / 2, z1 - T / 2);
     addSolid(doorX + doorHalf, z1 - T, x1, z1);
   }
-  // lintel above the door
+  // 门楣
   box(DOOR_W, WALL_H - DOOR_H, T, M.wallDark, doorX, DOOR_H + (WALL_H - DOOR_H) / 2, z1 - T / 2);
 
-  // ---- shopfront: make the entrance unmistakable from the street. A lit sign band
-  // and two display windows either side of the door, plus an awning.
+  // ---- 店面：让入口在街上一眼就能认出。发光招牌带
+  // 和门两侧的展示橱窗，再加雨棚。
   const signY = 3.6;
   const signW = Math.min(w - 1.6, 13);
   box(signW, 1.0, 0.22, M.sign, doorX, signY, z1 + 0.12);
-  // glowing sign face slightly proud of the band so it reads at night too
+  // 发光招牌面略突出于灯带，夜间也清晰可读
   box(signW - 0.5, 0.62, 0.06, M.signGlow, doorX, signY, z1 + 0.26);
-  // display windows (skip the strip right next to the doorway)
+  // 展示橱窗（跳过紧挨门洞的那条）
   const winY = 1.75, winH = 1.9;
   const lw = (doorX - doorHalf - 0.7) - (x0 + 1.0);
   const rw = (x1 - 1.0) - (doorX + doorHalf + 0.7);
   if (lw > 0.8) box(lw, winH, 0.12, M.window, x0 + 1.0 + lw / 2, winY, z1 + 0.06);
   if (rw > 0.8) box(rw, winH, 0.12, M.window, x1 - 1.0 - rw / 2, winY, z1 + 0.06);
-  // awning over the door
+  // 门上的雨棚
   const awn = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W + 2.4, 0.16, 1.5), M.awning);
   awn.position.set(doorX, 3.05, z1 + 0.75);
   awn.rotation.x = -0.13;
   group.add(awn);
-  // A lit panel just inside the doorway plane: without it the open door is a black
-  // hole at night and the building looks like a solid wall.
+  // 门内侧的发光面板：没有它，夜晚开门就是一个黑
+  // 洞，整栋楼看起来像实心墙。
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.2, DOOR_H - 0.2), M.doorGlow);
   glow.position.set(doorX, DOOR_H / 2, z1 - T - 1.4);
   group.add(glow);
-  // light spill on the pavement in front of the door
+  // 门前人行道上的光斑
   const spill = new THREE.Mesh(
     new THREE.PlaneGeometry(DOOR_W + 3.2, 3.6),
     new THREE.MeshBasicMaterial({
@@ -145,8 +145,8 @@ export function createInterior(scene, spec) {
   spill.position.set(doorX, 0.16, z1 + 1.6);
   group.add(spill);
 
-  // ---- lighting: warm ceiling panels (no dynamic lights; emissive + ambient room
-  // light keeps the interior readable without blowing the light budget)
+  // ---- 照明：暖色天花板灯板（不用动态光源；自发光 + 环境
+  // 房间光即可保证室内可读，又不占用光源预算）
   const lampGeo = new THREE.BoxGeometry(2.2, 0.06, 0.5);
   const lampCount = Math.max(2, Math.round(w / 9));
   for (let i = 0; i < lampCount; i++) {
@@ -156,7 +156,7 @@ export function createInterior(scene, spec) {
     group.add(l);
   }
 
-  // ---- props, chosen by kind so each interior reads differently
+  // ---- 陈设：按类型选择，让不同室内空间各有辨识度
   const kind = spec.kind || 'shop';
   const inner = {
     x0: x0 + T + 0.6, x1: x1 - T - 0.6,
@@ -164,20 +164,20 @@ export function createInterior(scene, spec) {
   };
 
   if (kind === 'shop') {
-    // checkout counter near the door, shelves behind
+    // 靠门的收银台，后方是货架
     const cw = 4.2, cd = 1.0;
     const ccx = doorX - 3.4;
     box(cw, 1.05, cd, M.counter, ccx, 0.52, inner.z1 - 2.2);
     addSolid(ccx - cw / 2, inner.z1 - 2.7, ccx + cw / 2, inner.z1 - 1.7);
-    // register — rob-able cash till; stand in front of the counter to hold it up
+    // 收银机 — 可抢劫的钱箱；站在柜台前即可持枪抢劫
     const rx = ccx + 1.2, rz = inner.z1 - 2.2;
     box(0.5, 0.4, 0.4, M.metal, rx, 1.25, rz);
     register = {
-      position: new THREE.Vector3(rx, 0, rz + 1.3), // reachable spot in front of the till
+      position: new THREE.Vector3(rx, 0, rz + 1.3), // 收银台前可站立的位置
       cash: 320 + Math.floor(Math.random() * 400),
       robbed: false,
     };
-    // shelving rows
+    // 成排货架
     const rows = 2;
     for (let r = 0; r < rows; r++) {
       const rz = inner.z0 + 3 + r * 4.2;
@@ -186,7 +186,7 @@ export function createInterior(scene, spec) {
       box(0.12, 1.5, 0.9, M.shelf, cx - sw / 2, 0.75, rz);
       box(0.12, 1.5, 0.9, M.shelf, cx + sw / 2, 0.75, rz);
       addSolid(cx - sw / 2, rz - 0.45, cx + sw / 2, rz + 0.45);
-      // goods on the shelf
+      // 货架上的商品
       for (let g = 0; g < 9; g++) {
         const gx = cx - sw / 2 + 1.2 + g * ((sw - 2.4) / 8);
         const gm = M.goods[(g + r) % M.goods.length];
@@ -194,7 +194,7 @@ export function createInterior(scene, spec) {
       }
     }
   } else if (kind === 'garage') {
-    // a couple of pillars and a tool bench; the car can be driven in
+    // 几根柱子和一张工作台；车可以开进来
     const pw = 1.0;
     for (const [px, pz] of [[inner.x0 + 4, inner.z0 + 4], [inner.x1 - 4, inner.z0 + 4],
       [inner.x0 + 4, inner.z1 - 5], [inner.x1 - 4, inner.z1 - 5]]) {
@@ -206,7 +206,7 @@ export function createInterior(scene, spec) {
     box(0.9, 0.9, 0.9, M.metal, inner.x1 - 2.2, 0.46, inner.z0 + 3);
     addSolid(inner.x1 - 2.65, inner.z0 + 2.55, inner.x1 - 1.75, inner.z0 + 3.45);
   } else if (kind === 'office') {
-    // reception desk + a pair of dividers
+    // 接待台 + 两道隔断
     box(4.6, 1.1, 1.2, M.counter, cx, 0.56, inner.z1 - 2.6);
     addSolid(cx - 2.3, inner.z1 - 3.2, cx + 2.3, inner.z1 - 2.0);
     for (const dx of [-3.2, 3.2]) {
@@ -215,14 +215,14 @@ export function createInterior(scene, spec) {
     }
     box(w - 7, 0.9, 0.9, M.counter, cx, 0.46, inner.z0 + 1.2);
     addSolid(x0 + 3.5, inner.z0 + 0.75, x1 - 3.5, inner.z0 + 1.65);
-  } else { // 'apartment'
+  } else { // '公寓'
     box(3.0, 0.55, 2.0, M.counter, cx - 2.0, 0.28, cz);
     addSolid(cx - 3.5, cz - 1.0, cx - 0.5, cz + 1.0);
     box(1.9, 0.7, 4.0, M.shelf, inner.x1 - 1.5, 0.36, cz);
     addSolid(inner.x1 - 2.45, cz - 2.0, inner.x1 - 0.55, cz + 2.0);
     box(0.2, 1.6, 4.0, M.restroom, cx + 2.4, 0.8, cz + 1.2);
     addSolid(cx + 2.3, cz - 0.8, cx + 2.5, cz + 3.2);
-    // a real bed in the back-left corner — walk up to it and press E to sleep
+    // 左后角有一张真正的床 — 走过去按 E 睡觉
     const bw = 2.2, bd = 3.0;
     const bx = cx - 2.0, bz = inner.z0 + 2.0;
     box(bw, 0.35, bd, M.bedFrame, bx, 0.24, bz);
@@ -230,15 +230,15 @@ export function createInterior(scene, spec) {
     box(bw - 0.14, 0.12, bd * 0.55, M.bedBlanket, bx, 0.62, bz + bd * 0.2);
     box(bw - 0.5, 0.16, 0.5, M.pillow, bx, 0.64, bz - bd * 0.36);
     addSolid(bx - bw / 2, bz - bd / 2, bx + bw / 2, bz + bd / 2);
-    // stand next to the bed's foot to sleep
+    // 站在床尾旁边睡觉
     beds.push({ position: new THREE.Vector3(bx, 0, bz + bd / 2 + 0.9), yaw: Math.PI });
   }
 
-  // ---- door frame so the entrance is obvious from the street
+  // ---- 门框，让入口从街上就很明显
   box(0.24, DOOR_H, T + 0.5, M.wallDark, doorX - doorHalf, DOOR_H / 2, z1 - T / 2);
   box(0.24, DOOR_H, T + 0.5, M.wallDark, doorX + doorHalf, DOOR_H / 2, z1 - T / 2);
 
-  // markers
+  // 标记
   const outside = new THREE.Vector3(doorX, 0, z1 + 2.4);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.0);
 
@@ -247,15 +247,15 @@ export function createInterior(scene, spec) {
     spec, group, solids, beds, register, outside, inside,
     door: new THREE.Vector3(doorX, 0, z1),
     bounds: { x0, z0, x1, z1 },
-    // is a world position inside this building's footprint?
+    // 某个世界坐标是否位于本建筑占地内？
     contains(p, pad = 0) {
       return p.x > x0 - pad && p.x < x1 + pad && p.z > z0 - pad && p.z < z1 + pad;
     },
   };
 }
 
-// Pick free lots for interiors: these must be OWNED buildings so the player can
-// walk in without the exterior collider blocking the door.
+// 为室内空间挑选空地：必须是「自有」建筑，这样玩家进门时
+// 不会被外观碰撞体挡住。
 export function planInteriors(layout, R, count = 6) {
   const specs = [];
   const kinds = ['shop', 'garage', 'office', 'apartment', 'shop', 'office'];
@@ -263,7 +263,7 @@ export function planInteriors(layout, R, count = 6) {
   const candidates = layout.blockRects.filter((b) => b.i > 0 && b.i < CITY.blocks - 1 && b.j > 0
     && `${b.i},${b.j}` !== '2,2' && `${b.i},${b.j}` !== '6,5' && `${b.i},${b.j}` !== '4,7');
 
-  // Spread them out: bucket blocks by quadrant and take one per quadrant in turn.
+  // 分散布置：按象限分桶，依次从每个象限取一块。
   const shuffled = candidates.slice().sort(() => R() - 0.5);
   for (const b of shuffled) {
     if (specs.length >= count) break;
@@ -272,8 +272,8 @@ export function planInteriors(layout, R, count = 6) {
     const w = 16 + R() * 6;
     const d = 14 + R() * 5;
     const kind = kinds[specs.length % kinds.length];
-    // Face the street but set back from the kerb so the doorway is never blocked by
-    // the neighbouring lots that sit right on the sidewalk edge.
+    // 面朝街道但远离路缘，避免紧邻人行道的地块
+    // 挡住门口。
     const setback = 9;
     const x0 = b.cx - w / 2;
     const z1 = b.z0 + 5 + setback;

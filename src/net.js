@@ -1,7 +1,7 @@
-// Multiplayer client: one shared room on the dev server. Every 1/15s we send our
-// own transform; remote players are interpolated and drawn as little avatars
-// (or a simple car when they are driving). Chat and nicknames ride on the same
-// socket. The game's own simulation is untouched by networking.
+// 联机客户端：开发服务器上的一个共享房间。每 1/15 秒发送
+// 自己的变换；远端玩家被插值并画成小角色
+// （开车时画成简单车辆）。聊天和昵称走同一个 socket。
+// 游戏自身的模拟完全不受网络影响。
 import * as THREE from 'three';
 
 const PALETTE = [0x4de8ff, 0xff4d9d, 0xffd24d, 0x7dffb0, 0xb18cff, 0xff8a5b, 0x5bd6ff, 0xffe066];
@@ -46,7 +46,7 @@ function makeAvatar(color) {
     group.userData.sign = sign;
     g.add(group);
   }
-  // a little pistol in the right hand so remote players read as "armed"
+  // 右手一把小手枪，让远端玩家看起来「有武装」
   const gun = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.17, 0.28), mat(0x222a36, { metalness: 0.6 }));
   gun.position.set(0, -0.66, -0.11);
   armR.add(gun);
@@ -145,8 +145,8 @@ export class NetClient {
       this._send({ t: 'hello', name: this.name, color: this.color });
       this._emitStatus();
     };
-    ws.onmessage = (e) => { try { this._onMessage(JSON.parse(e.data)); } catch { /*ignore*/ } };
-    ws.onerror = () => { try { ws.close(); } catch { /*ignore*/ } };
+    ws.onmessage = (e) => { try { this._onMessage(JSON.parse(e.data)); } catch { /* 忽略 */ } };
+    ws.onerror = () => { try { ws.close(); } catch { /* 忽略 */ } };
     ws.onclose = () => {
       if (this._ws !== ws) return;
       this._ws = null;
@@ -166,7 +166,7 @@ export class NetClient {
 
   _send(obj) {
     if (!this._ws || this._ws.readyState !== WebSocket.OPEN) return;
-    try { this._ws.send(JSON.stringify(obj)); } catch { /*ignore*/ }
+    try { this._ws.send(JSON.stringify(obj)); } catch { /* 忽略 */ }
   }
 
   _emitStatus() { this.onStatus(this.status, this.count); }
@@ -275,7 +275,7 @@ export class NetClient {
       p.walker.visible = !driving;
       p.car.visible = driving;
       p.tag.position.y = driving ? 2.75 : 2.5;
-      // walk cycle: remote phase is the sender's walkPhase, already advanced there
+      // 行走循环：远端相位直接用发送方的 walkPhase，那边已经推进过
       p.phase = s.phase || 0;
       const swing = s.moving && !driving ? Math.sin(p.phase * 2) * 0.55 : 0;
       const limbs = p.walker.userData.limbs;

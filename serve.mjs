@@ -1,9 +1,9 @@
-// Static file server + zero-dependency WebSocket room for NEON DISTRICT.
-// Usage: node serve.mjs [port]
+// NEON DISTRICT 的静态文件服务器 + 零依赖 WebSocket 房间。
+// 用法：node serve.mjs [port]
 //
-// The WebSocket endpoint is /ws. Everyone connected to the same server shares
-// one room: positions/animations are relayed, chat is broadcast, and a fresh
-// joiner receives a snapshot of everyone already online. No npm dependencies.
+// WebSocket 端点是 /ws。连到同一服务器的所有人共享
+// 一个房间：转发位置 / 动画，广播聊天，新加入者会收到
+// 当前在线玩家的快照。不需要 npm 依赖。
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,9 +12,9 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-// Cloud hosts inject PORT; local runs can still pass a port as argv[2].
+// 云主机会注入 PORT；本地运行仍可通过 argv[2] 传端口。
 const PORT = Number(process.env.PORT || process.argv[2] || 8099);
-const HOST = process.env.ND_HOST || '0.0.0.0'; // 0.0.0.0 so phones on the same Wi-Fi can join
+const HOST = process.env.ND_HOST || '0.0.0.0'; // 绑定 0.0.0.0，让同一 Wi-Fi 下的手机也能加入
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// ------------------------------------------------------------- WebSocket room
+// ------------------------------------------------------------- WebSocket 房间
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const PALETTE = [0x4de8ff, 0xff4d9d, 0xffd24d, 0x7dffb0, 0xb18cff, 0xff8a5b, 0x5bd6ff, 0xffe066];
 let nextId = 1;
@@ -64,8 +64,8 @@ function sendRaw(socket, text) {
   } else if (payload.length < 65536) {
     header = Buffer.alloc(4);
     header[0] = 0x81; header[1] = 126; header.writeUInt16BE(payload.length, 2);
-  } else return; // our messages are tiny; refuse oversized payloads
-  try { socket.write(Buffer.concat([header, payload])); } catch { /*gone*/ }
+  } else return; // 我们的消息很小；拒绝过大的负载
+  try { socket.write(Buffer.concat([header, payload])); } catch { /* 已移除 */ }
 }
 
 function sendJSON(socket, obj) { sendRaw(socket, JSON.stringify(obj)); }
@@ -83,8 +83,8 @@ function roomSnapshot() {
   return [...peers.values()].map(publicPeer);
 }
 
-// Parse one peer's accumulated bytes. Client frames are always masked; server
-// frames are not. Handles continuation, ping/pong and close opcodes.
+// 解析某个 peer 累积的字节。客户端帧总是带掩码；
+// 服务端帧不带。处理分片、ping/pong 和 close 操作码。
 function parseFrames(p) {
   for (;;) {
     const b = p.buf;
@@ -116,10 +116,10 @@ function parseFrames(p) {
     p.buf = b.subarray(off + len);
     p.alive = true;
 
-    if (op === 0x8) { try { p.socket.close(); } catch { /*gone*/ } return; }
-    if (op === 0x9) { // ping -> pong with same payload
+    if (op === 0x8) { try { p.socket.close(); } catch { /* 已移除 */ } return; }
+    if (op === 0x9) { // ping -> 用相同负载回 pong
       const head = Buffer.from([0x8a, payload.length]);
-      try { p.socket.write(Buffer.concat([head, Buffer.from(payload)])); } catch { /*gone*/ }
+      try { p.socket.write(Buffer.concat([head, Buffer.from(payload)])); } catch { /* 已移除 */ }
       continue;
     }
     if (op === 0xa) continue;
@@ -218,9 +218,9 @@ server.on('upgrade', (req, socket) => {
   console.log(`[net] player ${id} joined (${peers.size} online)`);
 
   socket.on('data', (chunk) => { p.buf = Buffer.concat([p.buf, chunk]); parseFrames(p); });
-  // Upgraded sockets may emit only `end` (not `close`) when a browser sends a
-  // WebSocket close frame, so handle both. The delete guard avoids a double
-  // broadcast if both events arrive.
+  // 浏览器发送 WebSocket 关闭帧时，升级后的 socket 可能只触发 `end`
+  // （而不触发 `close`），所以两者都要处理。删除保护避免两个事件
+  // 都到达时重复广播。
   const drop = () => {
     if (!peers.delete(id)) return;
     broadcast({ t: 'leave', id });
@@ -228,16 +228,16 @@ server.on('upgrade', (req, socket) => {
   };
   socket.on('end', drop);
   socket.on('close', drop);
-  socket.on('error', () => { try { socket.destroy(); } catch { /*gone*/ } });
+  socket.on('error', () => { try { socket.destroy(); } catch { /* 已移除 */ } });
 });
 
-// 30s heartbeat: drop dead sockets so the player count stays honest.
+// 30 秒心跳：踢掉死连接，让玩家数保持准确。
 setInterval(() => {
   for (const p of peers.values()) {
     if (!p.alive) { p.socket.destroy(); continue; }
     p.alive = false;
     const payload = Buffer.from(String(Date.now()));
-    try { p.socket.write(Buffer.concat([Buffer.from([0x89, payload.length]), payload])); } catch { /*gone*/ }
+    try { p.socket.write(Buffer.concat([Buffer.from([0x89, payload.length]), payload])); } catch { /* 已移除 */ }
   }
 }, 30000).unref();
 

@@ -1,18 +1,18 @@
-// Ground navigation paint: draws the upcoming route on the road surface as a
-// glowing ribbon with direction chevrons and gold turn markers. Kept separate
-// from the renderer-agnostic nav.js so routing stays testable without three.js.
+// 地面导航线：把即将行驶的路线画成发光带，铺在路面上，
+// 带方向箭头和金色转弯标记。独立于不依赖 three.js 的 nav.js，
+// 这样路径规划无需渲染器也能测试。
 import * as THREE from 'three';
 
 const MAX_POINTS = 96;
 const MAX_ARROWS = 24;
 const MAX_TURNS = 8;
-const STEP = 5;              // metres between sampled points
-const MAX_DISTANCE = 240;    // only paint the road ahead
-const Y = 0.085;             // just above the asphalt, below vehicles
+const STEP = 5;              // 采样点之间的间距（米）
+const MAX_DISTANCE = 240;    // 只绘制前方的道路
+const Y = 0.085;             // 略高于路面，低于车辆
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
-// Closest point on the polyline to `pos`: returns the segment index and t.
+// 折线上离 `pos` 最近的点：返回线段索引和 t 值。
 function nearestOnRoute(pos, route) {
   let bi = 0, bt = 0, bd = Infinity;
   for (let i = 0; i < route.length - 1; i++) {
@@ -29,8 +29,8 @@ function nearestOnRoute(pos, route) {
   return { i: bi, t: bt, d: Math.sqrt(bd) };
 }
 
-// Sample a uniform set of points along the route starting from the player's
-// projection, walking forward for at most MAX_DISTANCE metres.
+// 从玩家在路线上的投影开始，向前均匀采样，
+// 最多采样 MAX_DISTANCE 米。
 function sampleAhead(pos, route) {
   if (!route || route.length < 2) return [];
   const near = nearestOnRoute(pos, route);
@@ -61,7 +61,7 @@ function sampleAhead(pos, route) {
   return pts;
 }
 
-// A flat chevron made of two triangles, pointing along (dx, dz).
+// 由两个三角形组成的扁平箭头，指向 (dx, dz)。
 function writeChevron(arr, at, x, z, dx, dz, size) {
   const rx = -dz, rz = dx;
   const tipX = x + dx * size * 0.95, tipZ = z + dz * size * 0.95;
@@ -130,7 +130,7 @@ export class GroundRoute {
     this.visible = true;
     this.group.visible = true;
 
-    // ribbon: two vertices per sample, offset along the path normal
+    // 光带：每个采样点两个顶点，沿路径法线偏移
     const half = this.width / 2;
     for (let i = 0; i < pts.length; i++) {
       const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
@@ -145,7 +145,7 @@ export class GroundRoute {
     this.ribbon.geometry.setDrawRange(0, (pts.length - 1) * 6);
     this.ribbon.geometry.attributes.position.needsUpdate = true;
 
-    // direction chevrons roughly every 20 metres
+    // 大约每 20 米画一个方向箭头
     let na = 0;
     for (let i = 3; i < pts.length - 1 && na < MAX_ARROWS; i += 4) {
       let dx = pts[i + 1].x - pts[i - 1].x, dz = pts[i + 1].z - pts[i - 1].z;
@@ -156,8 +156,8 @@ export class GroundRoute {
     this.chevrons.geo.setDrawRange(0, na * 6);
     this.chevrons.geo.attributes.position.needsUpdate = true;
 
-    // gold chevrons at bends (a smoothed path spreads one bend over several
-    // samples, so keep at least 25 m between markers)
+    // 转弯处的金色箭头（平滑后的路径会把一个弯分散到多个
+    // 采样点，因此标记之间至少保留 25 米）
     let nt = 0, lastTurn = -100;
     for (let i = 1; i < pts.length - 1 && nt < MAX_TURNS; i++) {
       const a = pts[i - 1], b = pts[i], c = pts[i + 1];

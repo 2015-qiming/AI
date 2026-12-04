@@ -1,17 +1,17 @@
-// Helicopter: a light utility chopper with rotor-based flight.
+// 直升机：一架轻型通用直升机，依靠旋翼飞行。
 //
-// Unlike the fixed-wing Aircraft, a helicopter does not need a runway. The
-// collective lever controls how much lift the main rotor produces; at about
-// half travel the thrust exactly balances weight and the machine hovers.
-// Tilting the rotor disc (pitch / roll) redirects part of that thrust sideways
-// so the aircraft accelerates in the direction it leans, while the tail rotor
-// yaws the nose. It inherits the shared Aircraft interface (boarding, camera,
-// HUD, minimap, network sync) and only replaces the model and the physics.
+// 与固定翼飞机不同，直升机不需要跑道。总距杆控制主旋翼产生的
+// 升力；行程约一半时推力恰好平衡重量，飞机悬停。
+// 倾斜旋翼盘（俯仰 / 滚转）会把部分推力导向侧向，
+// 机体便朝倾斜方向加速，而尾桨控制机头偏航。它继承飞机的通用接口
+// （上下车、相机、HUD、小地图、网络同步），只替换模型和物理。
+// 通用接口与固定翼飞机完全一致，只在内部换成旋翼物理。
+// 模型、操纵与物理都围绕旋翼重新实现。
 import * as THREE from 'three';
 import { Aircraft } from './aircraft.js';
 
 const GRAVITY = 9.81;
-const MAX_TILT = 0.40;          // maximum disc tilt, radians (~23 degrees)
+const MAX_TILT = 0.40;          // 旋翼盘最大倾角，弧度（约 23 度）
 
 const _f = new THREE.Vector3();
 const _r = new THREE.Vector3();
@@ -21,21 +21,21 @@ const _force = new THREE.Vector3();
 
 export class Helicopter extends Aircraft {
   constructor(scene, opts = {}) {
-    super(scene, opts);          // Aircraft's ctor calls our overridden _buildModel()
+    super(scene, opts);          // 飞机构造函数会调用我们重写的 _buildModel()
     this.isHelicopter = true;
-    this.isPlane = true;         // share all aircraft handling in main.js / hud.js
+    this.isPlane = true;         // 在 main.js / hud.js 中共用所有飞机操作逻辑
     this.name = opts.name || 'HAWK H-1';
     this.mass = 1150;
-    this.maxRotorThrust = 22500; // N at full collective
+    this.maxRotorThrust = 22500; // 总距拉满时的推力（牛顿）
     this.hoverCollective = this.mass * GRAVITY / this.maxRotorThrust;
-    this.collective = 0;         // 0 = blades flat, 1 = full pitch (~0.5 hovers)
+    this.collective = 0;         // 0 = 桨叶平直，1 = 全桨距（约 0.5 时悬停）
     this.rotorSpin = 0;
     this.tailSpin = 0;
     this.halfW = 5.5;
     this.halfL = 6.5;
   }
 
-  // ------------------------------------------------------------------ model
+  // ------------------------------------------------------------------ 模型
   _buildModel() {
     const g = new THREE.Group();
     this.group = g;
@@ -54,7 +54,7 @@ export class Helicopter extends Aircraft {
       return m;
     };
 
-    // cabin, rounded nose and glass bubble
+    // 座舱、圆润机头与玻璃泡
     box(1.9, 1.45, 3.6, bodyMat, 0, 1.75, 0.15);
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.98, 14, 10), bodyMat);
     nose.position.set(0, 1.75, 2.0);
@@ -65,13 +65,13 @@ export class Helicopter extends Aircraft {
     box(1.64, 0.09, 1.6, darkMat, 0, 2.5, 1.35);
     box(2.0, 0.16, 0.5, trimMat, 0, 1.2, 1.9);
 
-    // tail boom, vertical fin and horizontal stabiliser
+    // 尾梁、垂直尾翼与水平安定面
     box(0.55, 0.55, 4.6, bodyMat, 0, 2.0, -3.7);
     box(0.18, 1.5, 1.25, trimMat, 0, 2.6, -5.85);
     box(2.2, 0.13, 0.7, trimMat, 0, 2.05, -5.5);
     box(0.22, 0.22, 0.7, darkMat, 0, 3.15, -5.9);
 
-    // main mast + four-blade rotor (spun in _step)
+    // 主桅杆 + 四叶旋翼（在 _step 中旋转）
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.9, 10), metalMat);
     mast.position.set(0, 2.85, 0);
     mast.castShadow = true;
@@ -83,7 +83,7 @@ export class Helicopter extends Aircraft {
     this.mainRotor.add(hub);
     box(10.2, 0.07, 0.36, metalMat, 0, 0.05, 0, this.mainRotor);
     box(0.36, 0.07, 10.2, metalMat, 0, 0.05, 0, this.mainRotor);
-    // faint translucent disk suggests the blades at speed
+    // 半透明圆盘暗示高速旋转的桨叶
     const disk = new THREE.Mesh(
       new THREE.CircleGeometry(5.1, 28),
       new THREE.MeshBasicMaterial({ color: 0xbfe4ff, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
@@ -98,21 +98,21 @@ export class Helicopter extends Aircraft {
       this.mainRotor.add(tip);
     }
 
-    // tail rotor, spinning in the vertical plane
+    // 在垂直平面内旋转的尾桨
     this.tailRotor = new THREE.Group();
     this.tailRotor.position.set(0.34, 2.6, -5.9);
     g.add(this.tailRotor);
     box(0.1, 1.7, 0.12, metalMat, 0, 0, 0, this.tailRotor);
     box(0.1, 0.12, 1.7, metalMat, 0, 0, 0, this.tailRotor);
 
-    // skid gear
+    // 滑橇式起落架
     for (const s of [-1, 1]) {
       box(0.16, 0.16, 4.2, darkMat, s * 1.2, 0.32, 0.1);
       box(0.12, 0.9, 0.12, darkMat, s * 1.15, 0.75, -0.9);
       box(0.12, 0.9, 0.12, darkMat, s * 1.15, 0.75, 1.1);
     }
 
-    // nav lights
+    // 航行灯
     for (const s of [-1, 1]) {
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6),
         new THREE.MeshBasicMaterial({ color: s < 0 ? 0xff4055 : 0x3dff8c }));
@@ -120,13 +120,13 @@ export class Helicopter extends Aircraft {
       g.add(lamp);
     }
 
-    this.wheels = [];            // shared interface expects this array
+    this.wheels = [];            // 通用接口需要这个数组
     this.headlightCones = [];
   }
 
-  // ------------------------------------------------------------------ interface
+  // ------------------------------------------------------------------ 接口
   colorOf() { return this._color ?? 0x5fa8c4; }
-  setHeadlights() { /* rotorcraft use nav lights instead */ }
+  setHeadlights() { /* 旋翼机改用航行灯代替 */ }
 
   getSpeedKmh() { return Math.hypot(this.velocity.x, this.velocity.z) * 3.6; }
   get gear() { return `COL${String(Math.round(this.collective * 100)).padStart(2, '0')}`; }
@@ -166,7 +166,7 @@ export class Helicopter extends Aircraft {
     this.roll = 0;
   }
 
-  // ------------------------------------------------------------------ physics
+  // ------------------------------------------------------------------ 物理
   update(dt, input, camYaw) {
     const steps = Math.min(16, Math.max(1, Math.ceil(dt / (1 / 120))));
     for (let i = 0; i < steps; i++) this._step(dt / steps, input);
@@ -179,8 +179,8 @@ export class Helicopter extends Aircraft {
 
     if (this.occupied && hasInput) {
       const ax = input.axisX || 0, ay = input.axisY || 0;
-      // analogue stick: push forward/back to raise/lower the collective,
-      // left/right tilts the disc. Keyboard W/S do the same incrementally.
+      // 模拟摇杆：前后推拉升高 / 降低总距，
+      // 左右倾斜旋翼盘。键盘 W/S 也能逐步做同样的事。
       if (Math.abs(ay) > 0.1) collectiveCmd = THREE.MathUtils.clamp(ay, -1, 1);
       else if (down('KeyW')) collectiveCmd = 1;
       else if (down('KeyS')) collectiveCmd = -1;
@@ -189,19 +189,19 @@ export class Helicopter extends Aircraft {
       else if (down('KeyA')) rollCmd -= 1;
       else if (down('KeyD')) rollCmd += 1;
 
-      // Arrow keys are free on the ground: up/down tip the disc fore/aft,
-      // left/right work the tail rotor (nose yaw).
+      // 地面上方向键仍可用：上下让旋翼盘前后倾，
+      // 左右操作尾桨（机头偏航）。
       if (down('ArrowUp')) pitchCmd += 1;
       if (down('ArrowDown')) pitchCmd -= 1;
       if (down('ArrowLeft')) yawCmd -= 1;
       if (down('ArrowRight')) yawCmd += 1;
     }
 
-    // The collective lever holds its position when released — that is what
-    // makes hovering possible. Rate is slow enough to feel like a real lever.
+    // 松开总距杆后它会保持位置 — 这正是悬停的关键。
+    // 变化速率足够慢，手感像真实的操纵杆。
     this.collective = THREE.MathUtils.clamp(this.collective + collectiveCmd * dt * 0.62, 0, 1);
 
-    // Disc tilt: releasing the stick self-levels (stability augmentation).
+    // 旋翼盘倾斜：松开摇杆会自动回平（增稳）。
     const resp = 3.2;
     this.pitch = THREE.MathUtils.damp(this.pitch, -pitchCmd * MAX_TILT, resp, dt);
     this.roll = THREE.MathUtils.damp(this.roll, rollCmd * MAX_TILT, resp, dt);
@@ -209,8 +209,8 @@ export class Helicopter extends Aircraft {
     this.roll = THREE.MathUtils.clamp(this.roll, -MAX_TILT - 0.06, MAX_TILT + 0.06);
     this.yaw += yawCmd * dt * 1.25;
 
-    // Rotor thrust follows the tilted "up" axis; the horizontal component is
-    // what accelerates the helicopter forward / sideways.
+    // 旋翼推力沿倾斜后的「上」轴；水平分量就是
+    // 让直升机向前 / 侧向加速的力。
     const fwd = this.forward(_f);
     const right = _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const flatUp = _u.crossVectors(fwd, right).normalize();
@@ -219,7 +219,7 @@ export class Helicopter extends Aircraft {
 
     const force = _force.copy(up).multiplyScalar(this.collective * this.maxRotorThrust);
     force.y -= this.mass * GRAVITY;
-    // linear drag keeps forward flight and the vertical axis controllable
+    // 线性阻力让前飞和垂直轴都保持可控
     force.x -= this.velocity.x * this.mass * 0.38;
     force.z -= this.velocity.z * this.mass * 0.38;
     force.y -= this.velocity.y * this.mass * 1.15;
@@ -228,7 +228,7 @@ export class Helicopter extends Aircraft {
 
     this.position.addScaledVector(this.velocity, dt);
 
-    // ---- ground contact / skids
+    // ---- 地面接触 / 滑橇
     const wasAirborne = !this.onGround;
     if (this.position.y <= 0) {
       this.position.y = 0;
@@ -248,7 +248,7 @@ export class Helicopter extends Aircraft {
       this.onGround = false;
     }
 
-    // ---- buildings / out of bounds
+    // ---- 建筑 / 越界
     if (this.position.y < 20) {
       for (const c of this.colliders) {
         if (this.position.x > c.x0 - 3 && this.position.x < c.x1 + 3 &&
@@ -270,7 +270,7 @@ export class Helicopter extends Aircraft {
     this.speed = this.velocity.length();
     if (this._crashCd > 0) this._crashCd -= dt;
 
-    // ---- visuals
+    // ---- 外观
     this.group.position.copy(this.position);
     this.group.rotation.set(-this.pitch, this.yaw, -this.roll, 'YXZ');
     this.rotorSpin += dt * (1.2 + this.collective * 21 + this.speed * 0.12);
@@ -280,7 +280,7 @@ export class Helicopter extends Aircraft {
   }
 }
 
-// A marked landing pad so helicopters are visible / findable from the ground.
+// 带标识的停机坪，让直升机在地面上也能被看见 / 找到。
 export function createHelipad(scene, x, z, opts = {}) {
   const group = new THREE.Group();
   group.name = opts.name || 'helipad';
@@ -298,7 +298,7 @@ export function createHelipad(scene, x, z, opts = {}) {
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.26;
   group.add(ring);
-  // big H made of three bars
+  // 由三条粗条组成的大写 H
   const hMat = new THREE.MeshBasicMaterial({ color: 0xf7e39a });
   const bar = (w, d, dx, dz) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), hMat);

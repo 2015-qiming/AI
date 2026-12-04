@@ -1,4 +1,4 @@
-// Keyboard / mouse input with per-frame "pressed" edge detection.
+// 键鼠输入，每帧检测「刚按下」的边沿。
 export class Input {
   constructor(canvas) {
     this.down = new Set();
@@ -7,12 +7,12 @@ export class Input {
     this.mouseDownTime = 0;
     this._clickEdge = false;
     this.tapQueue = [];
-    // Virtual joystick axes (-1..1). On-screen touch controls write here;
-    // keyboard still works via `down` and takes precedence when an axis is 0.
+    // 虚拟摇杆轴（-1..1）。屏幕触屏控件写入这里；
+    // 键盘仍通过 `down` 工作，且轴为 0 时优先。
     this.axisX = 0;
     this.axisY = 0;
 
-    // Typing in the chat box must never move the character or fire the gun.
+    // 在聊天框输入时绝不能移动角色或开枪。
     const isTyping = (e) => !!e.target && (
       e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable
     );
@@ -40,8 +40,8 @@ export class Input {
   isDown(code) { return this.down.has(code); }
   pressed(code) { return this.justPressed.has(code); }
 
-  // Synthesise a key tap for one frame (used by automated tests and by any UI
-  // button that should behave exactly like a physical key press).
+  // 合成一帧的按键点击（供自动化测试以及需要表现得像真实按键的 UI 使用）。
+  // 按钮，行为应与真实按键完全一致）。
   tap(code) {
     this.down.add(code);
     this.justPressed.add(code);
@@ -52,10 +52,10 @@ export class Input {
     if (this.mouseDown) this.mouseDownTime += dt;
   }
 
-  // Called after the frame's fixed simulation steps ran.
+  // 在当帧固定模拟步之后调用。
   beginFrame() {
     this.justPressed.clear();
-    // release keys that were tapped during the previous frame
+    // 释放上一帧被点击的按键
     for (const code of this.tapQueue) this.down.delete(code);
     this.tapQueue.length = 0;
   }

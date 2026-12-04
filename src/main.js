@@ -1,4 +1,4 @@
-// NEON DISTRICT — main game bootstrap and loop.
+// NEON DISTRICT — 主游戏启动与循环。
 import * as THREE from 'three';
 import { computeLayout, createCity, mulberry32 } from './city.js';
 import { Car } from './car.js';
@@ -40,24 +40,24 @@ export async function boot() {
 
   setProgress(0.08, '初始化渲染器…');
 
-  // ------------------------------------------------------------------ renderer
+  // ------------------------------------------------------------------ 渲染器
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  // Software (SwiftShader) renderers — used by automated tests and by machines
-  // without a GPU — cannot afford shadows/AA over a 3x city. Detect them and
-  // degrade gracefully; real GPUs keep the full-quality path untouched.
+  // 软件渲染器（SwiftShader，用于自动化测试和无 GPU 的机器）
+  // 承受不起 3 倍大城的阴影 / 抗锯齿。检测后优雅降级；
+  // 真实 GPU 保持全画质路径不变。
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpuName = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
   const isSoftware = /swiftshader|llvmpipe|software/i.test(gpuName);
   const lowSpec = isSoftware || /[?&]low=1/.test(location.search);
-  // 2x DPR on a 1440p/4K screen quadruples fragment work for very little gain.
-  // Cap at 1.5 so high-DPI laptops do not stutter when the city gets busy.
+  // 1440p/4K 屏上 2 倍 DPR 会让像素工作量翻四倍，收益却很小。
+  // 限制为 1.5，这样高 DPI 笔记本在城市繁忙时也不会卡顿。
   renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !lowSpec;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // The sun moves slowly; redrawing the whole-city shadow map every frame is
-  // wasted work. The loop refreshes it a few times a second instead.
+  // 太阳移动缓慢；每帧重绘整城阴影图是浪费。
+  // 循环改为每秒刷新几次。
   renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -65,29 +65,29 @@ export async function boot() {
   document.body.insertBefore(renderer.domElement, document.getElementById('hud'));
 
   const scene = new THREE.Scene();
-  // The world grew ~3x with a mountain and a second city beyond it. Rendering every
-  // building across the whole city each frame is crippling (thousands of instances),
-  // so keep a moderate far plane and let fog hide the distance. Distant landmarks
-  // (mountain / second city / airfields) are still discoverable via the minimap rim
-  // markers, and the camera far plane is widened while flying (see the loop).
+  // 世界扩大了约 3 倍，还多了一座巨山和山后的第二座城。每帧渲染
+  // 全城建筑开销极大（数千个实例），因此保持适中的远裁剪面，
+  // 让雾遮住远处。远处地标（巨山 / 第二城 / 机场）仍可通过小地图
+  // 边缘标记找到，飞行时相机的远裁剪面会适度放宽（见主循环）。
+  // 标记，飞行时相机的远裁剪面会放宽（见主循环）。
   scene.fog = new THREE.FogExp2(0x9ab6c9, 0.00105);
 
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.06, 1500);
   const CAM_FAR_GROUND = lowSpec ? 900 : 1500, CAM_FAR_FLY = lowSpec ? 2200 : 4400;
 
   const vmScene = new THREE.Scene();
-  // One rig holds both the overlay camera and the weapon model. Each frame the rig
-  // is snapped onto the main camera, which keeps the weapon rigidly attached to the
-  // view without reparenting and avoids any frame where the two disagree.
+  // 一个装备架同时承载叠加相机和武器模型。每帧把装备架
+  // 吸附到主相机上，这样武器始终刚性跟随视角，无需重设父级，
+  // 也避免出现两者不同步的帧。
   const vmRig = new THREE.Group();
   vmScene.add(vmRig);
   const vmCamera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 3);
   vmRig.add(vmCamera);
   {
-    // Overlay lights are parented to the rig, otherwise the weapon sits in meters
-    // of empty space away from directional/ambient sources and renders black.
-    // These only affect the weapon: three.js light ranges are world distances, so
-    // normal point/spot lights are no use at centimetre scale.
+    // 叠加层光源挂在装备架上，否则武器距离方向光 / 环境光有几十米，
+    // 会渲染成黑色。
+    // 这些只影响武器：three.js 的光照范围是世界距离，
+    // 普通点光源 / 聚光灯在厘米尺度上毫无用处。
     const key = new THREE.DirectionalLight(0xffffff, 2.6);
     key.position.set(-0.5, 1.2, 0.8);
     vmRig.add(key);
@@ -98,7 +98,7 @@ export async function boot() {
     vmRig.add(amb);
   }
 
-  // ------------------------------------------------------------------ sky
+  // ------------------------------------------------------------------ 天空
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3800, 32, 16),
     new THREE.ShaderMaterial({
@@ -123,14 +123,14 @@ export async function boot() {
 
   setProgress(0.15, '布置灯光…');
 
-  // ------------------------------------------------------------------ lights
+  // ------------------------------------------------------------------ 光源
   const hemi = new THREE.HemisphereLight(0xbcd6f0, 0x3a342c, 1.0);
   scene.add(hemi);
-  // soft fill from the side opposite the sun so shadowed facades never go to black
+  // 来自太阳反方向的柔和补光，让背光面不会纯黑
   const fill = new THREE.DirectionalLight(0xa8c0e0, 0.55);
   fill.position.set(-120, 90, -80);
   scene.add(fill);
-  // warm pool of light following the player/vehicle (street lighting feel at night)
+  // 跟随玩家 / 车辆的暖色光池（夜间街灯感）
   const heroLight = new THREE.PointLight(0xffd9a0, 0, 26, 2);
   scene.add(heroLight);
   const sun = new THREE.DirectionalLight(0xffe2b8, 2.1);  sun.castShadow = true;
@@ -147,24 +147,24 @@ export async function boot() {
   scene.add(sun);
   scene.add(sun.target);
 
-  // ------------------------------------------------------------------ city
+  // ------------------------------------------------------------------ 城市
   setProgress(0.25, '生成城市街区…');
   await frame();
   const layout = computeLayout();
   const R = mulberry32(20261128);
-  // Player spawn is defined once here so the police station can be placed at a
-  // sensible patrol distance from the player's starting street.
+  // 出生点只在这里定义一次，方便警察局选在离玩家起始街道
+  // 合理的巡逻距离处。
   const spawnPoint = {
     x: layout.roadLines[4] + layout.roadW * 0.25,
     z: layout.roadLines[4] - 12,
   };
-  // Pick enterable building footprints first so the city leaves those lots free.
+  // 先挑选可进入建筑的占地，城市生成时会留出这些地块。
   const interiorSpecs = planInteriors(layout, R, 6);
-  // Downtown skyscrapers first; drop any ordinary interior that collides later.
+  // 先放市中心摩天楼；之后丢弃与之碰撞的普通室内建筑。
   const towerSpecs = planTowers(layout, R, 5);
   const towerOverlap = (a, s) => a.x0 < s.x1 && a.x1 > s.x0 && a.z0 < s.z1 && a.z1 > s.z0;
-  // Showpiece buildings get a generous clear zone each, so the skyline reads as
-  // separate landmarks instead of one crowded clump of towers in the centre.
+  // 每座展示建筑都留宽敞净空区，让天际线呈现为
+  // 彼此独立地标，而不是市中心挤成一团。
   const spreadZone = (s, pad = 60) => ({
     x0: s.x0 - pad, x1: s.x1 + pad, z0: s.z0 - pad, z1: s.z1 + pad,
   });
@@ -172,7 +172,7 @@ export async function boot() {
   const landmarkSpecs = planLandmarks(layout, R, zones, 3);
   zones.push(...landmarkSpecs.map((s) => spreadZone(s)));
   // 1:1 landmarks: 广州塔 (600 m), 上海中心大厦 (632 m), 东方明珠 (468 m),
-  // 哈里发塔 (828 m) — each claims its own clear downtown block.
+  // 哈里发塔（828 米）— 各自占用独立的市中心街区。
   const cantonSpecs = planCantonTower(layout, R, zones, 1);
   zones.push(...cantonSpecs.map((s) => spreadZone(s)));
   const shanghaiSpecs = planShanghaiTower(layout, R, zones, 1);
@@ -180,8 +180,8 @@ export async function boot() {
   const pearlSpecs = planOrientalPearl(layout, R, zones, 1);
   zones.push(...pearlSpecs.map((s) => spreadZone(s)));
   const burjSpecs = planBurjKhalifa(layout, R, zones, 1);
-  // Police HQ: a clear block within patrol range of the spawn. It is drawn as
-  // a real building with a garage apron and reserves that lot in the city.
+  // 警察局总部：在出生点巡逻范围内选一块空地。会作为
+  // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
     ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
@@ -199,10 +199,10 @@ export async function boot() {
   const colliders = city.colliders;
   const policeStation = createPoliceStation(scene, policeStationSpec, colliders);
 
-  // A real runway north of the city. Linked back to the street grid by a taxiway.
+  // 城市正北有一条真实跑道，通过滑行道接回道路网。
   const airfield = createAirfield(scene, layout);
 
-  // --- extended world: giant mountain + a second city and airfield beyond it ---
+  // --- 扩展世界：巨山 + 山后的第二座城市和机场 ---
   setProgress(0.64, '隆起巨山…');
   await frame();
   const mountain = createMountain(scene);
@@ -213,8 +213,8 @@ export async function boot() {
   const city2 = createSatelliteCity(scene);
   for (const c of city2.colliders) colliders.push(c);
 
-  // second airfield, sitting north of the satellite city. Its taxiway starts at
-  // the satellite city's northern street instead of the main city's.
+  // 第二机场位于卫星城以北。它的滑行道从卫星城
+  // 而不是主城的北侧街道起步。
   const airfield2 = createAirfield(scene, layout, {
     name: 'airfield-2',
     z: WORLD.airfield2.z, x0: WORLD.airfield2.x0, x1: WORLD.airfield2.x1,
@@ -222,7 +222,7 @@ export async function boot() {
     planeOffset: 80,
   });
   const airfields = [airfield, airfield2];
-  // Real point lights around both runways; intensity follows the day/night cycle.
+  // 两条跑道周围的真实点光源；强度随昼夜循环变化。
   const airfieldLights = airfields.flatMap((f) => f.lights || []);
 
   setProgress(0.66, '布置室内空间…');
@@ -236,8 +236,8 @@ export async function boot() {
     ...pearlSpecs.map((spec) => createOrientalPearl(scene, spec)),
     ...burjSpecs.map((spec) => createBurjKhalifa(scene, spec)),
   ];
-  // All the showpiece buildings carry isTower for the shared lift/prompt logic,
-  // but the classic `towers` list must stay the 5 downtown skyscrapers.
+  // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
+  // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
   const lifts = interiors.filter((it) => it.isTower);
   const towers = lifts.filter((it) => !it.isLandmark && !it.isFloorLandmark);
   const landmarks = interiors.filter((it) => it.isLandmark);
@@ -245,14 +245,14 @@ export async function boot() {
   const shanghaiTower = interiors.find((it) => it.isShanghaiTower) || null;
   const orientalPearl = interiors.find((it) => it.isOrientalPearl) || null;
   const burjKhalifa = interiors.find((it) => it.isBurjKhalifa) || null;
-  // standing-inside test for the player, used for the door prompt and to swap the
-  // active collision set
+  // 玩家是否站在建筑内，用于门口提示和切换
+  // 当前碰撞集合
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
   const nearDoor = (p, range = 4.5) => interiors.find((it) => {
     const d = Math.hypot(p.x - it.door.x, p.z - it.door.z);
     return d < range && Math.abs(p.z - it.door.z) > 0.2;
   }) || null;
-  // nearest sleepable bed inside an apartment, within `range`
+  // 公寓内最近的可睡床铺，距离不超过 `range`
   const nearBed = (p, range = 2.6) => {
     let best = null, bestD = range;
     for (const it of interiors) {
@@ -263,7 +263,7 @@ export async function boot() {
     }
     return best;
   };
-  // nearest lift call button / roof exit inside a tower, within `range`
+  // 高楼内最近的电梯呼叫按钮 / 楼顶出口，距离不超过 `range`
   const nearElevator = (p, range = 3.2) => {
     let best = null, bestD = range;
     for (const it of lifts) {
@@ -274,20 +274,20 @@ export async function boot() {
     }
     return best;
   };
-  // the global collider list currently used by the player, swapped when entering
+  // 玩家当前使用的全局碰撞列表，进入建筑时切换
   const activeColliders = { current: colliders };
 
   setProgress(0.72, '生成车辆与行人…');
   await frame();
 
-  // ------------------------------------------------------------------ entities
+  // ------------------------------------------------------------------ 实体
   const input = new Input(renderer.domElement);
   const hud = new HUD(layout);
-  // Navigation index + road graph covering both cities, both airfields and the
-  // mountain bypass. Built once from the finished world layout.
+  // 导航索引 + 覆盖两座城市、两个机场和绕山道路的路网。
+  // 在世界布局完成后一次性构建。
   const nav = new Navigation({ layout, city2, airfields, WORLD, interiors, policeStation });
-  // A floating beacon marks the next turn in the 3D view (the minimap draws the
-  // full dashed route). Cheap geometry, hidden whenever navigation is inactive.
+  // 3D 视图中用一个悬浮光标标出下一个转弯（小地图绘制完整虚线路线）。
+  // 几何体很轻量，导航不活动时隐藏。
   const navMarker = new THREE.Group();
   const navRing = new THREE.Mesh(
     new THREE.TorusGeometry(2.6, 0.22, 8, 28),
@@ -303,14 +303,14 @@ export async function boot() {
   navMarker.add(navBeam);
   navMarker.visible = false;
   scene.add(navMarker);
-  // The same route is also painted on the asphalt ahead of the player so the
-  // next turn is readable without looking at the minimap.
+  // 同一条路线也会画在玩家前方的路面上，
+  // 这样不看小地图也能知道下一个弯。
   const groundRoute = new GroundRoute(scene);
-  // Robbery: hold up townsfolk, shop tills and parked cars for cash.
+  // 抢劫：持枪抢劫市民、商店收银台和停放的车辆获取现金。
   const robbery = new RobberySystem();
   window.__ROBBERIES__ = robbery.log;
-  // Far-off landmarks get a rim marker on the minimap so the mountain / second
-  // city are discoverable from downtown (they sit far outside map range).
+  // 远处地标在小地图边缘加标记，让市中心玩家也能发现巨山 /
+  // 第二城（它们远在地图范围之外）。
   hud.landmarks = [
     { x: WORLD.city2.cx, z: WORLD.city2.cz, label: '山后城', color: '#ffd27d' },
     { x: WORLD.mountain.x, z: WORLD.mountain.z, label: '巨山', color: '#b0b8c4' },
@@ -319,11 +319,11 @@ export async function boot() {
   const cars = [];
   const planes = [];
 
-  // player starts in the middle of a street, in the right-hand lane (heading +Z)
+  // 玩家从街道中央右侧车道出发（朝 +Z）
   const startX = spawnPoint.x, startZ = spawnPoint.z;
 
-  // ------------------------------------------------------------------ weapons
-  // All weapons are hitscan; the rocket launcher adds an area explosion on impact.
+  // ------------------------------------------------------------------ 武器
+  // 所有武器都是即时命中；火箭筒命中时额外产生范围爆炸。
   const WEAPONS = [
     { id: 'pistol', name: '手枪',   damage: 34,  rate: 0.11,  range: 130, splash: 0,  auto: true,  tracer: 0xffe066 },
     { id: 'rifle',  name: '步枪',   damage: 26,  rate: 0.075, range: 190, splash: 0,  auto: true,  tracer: 0xffd24d },
@@ -344,17 +344,17 @@ export async function boot() {
     getWeapon: () => currentWeapon(),
   });
   player.reset(startX, startZ, 0);
-  // Inside a building the floor is the interior slab; outside it is street level.
+  // 建筑内地面是室内楼板，建筑外是街道高度。
   player.floorY = (x, z) => {
-    // On a tower's roof deck the floor is the deck height, not the street.
+    // 高楼楼顶平台上的地面是平台高度，不是街道。
     if (state.floorY > 0.5) return state.floorY;
     const it = insideAny({ x, z });
     return it ? 0.12 : 0;
   };
 
-  // ---- interior / exterior transitions
-  // When the player crosses a doorway the active collider set swaps between the city
-  // (must not block the door) and that room's own walls, and the prompt tells them.
+  // ---- 室内 / 室外切换
+  // 玩家穿过门时，活动碰撞集合在城市（不能挡门）
+  // 与该房间自身的墙壁之间切换，并给出提示。
   function syncInteriorState() {
     const p = player.position;
     const inside = insideAny(p);
@@ -367,12 +367,12 @@ export async function boot() {
     } else if (state.interior) {
       state.interior = null;
       player.colliders = colliders;
-      // left the tower footprint while up on the deck: drop back to street level
+      // 在平台上时走出了高楼占地：落回街道高度
       if (state.floorY > 0.5) { state.floorY = 0; state.floorIndex = 0; }
     }
   }
 
-  // the hero car is parked right next to the player, facing down the street
+  // 主车就停在玩家旁边，顺着街道方向
   const playerCar = new Car(scene, { x: startX, z: startZ + 7, yaw: 0, color: 0xe8b23a, colliders });
   cars.push(playerCar);
   const parkedColors = [0x3f8f8f, 0x9a3b58, 0x556b8f, 0xc05a2a, 0x2f5f8f];
@@ -384,7 +384,7 @@ export async function boot() {
     const alongX = R() < 0.5;
     let x, z, yaw;
     if (alongX) {
-      // car facing +x/-x, parked at the south edge of the north-facing block
+      // 车朝 +x/-x，停在朝北街区的南缘
       const onLeft = R() < 0.5;
       z = onLeft ? b.z0 - layout.roadW * 0.36 : b.z1 + layout.roadW * 0.36;
       x = b.cx + (R() - 0.5) * (layout.blockSize - 16);
@@ -405,33 +405,33 @@ export async function boot() {
   const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ });
   const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ });
 
-  // ------------------------------------------------------------------ police
-  // Police cars are appended to the shared `cars` list, so headlights, shooting
-  // hit-tests and the minimap pick them up without any special casing.
-  let police; // declared before state so onRam closures can reference state
+  // ------------------------------------------------------------------ 警察
+  // 警车加入共享的 `cars` 列表，因此车灯、射击
+  // 命中检测和小地图都会自动带上它们，无需特殊处理。
+  let police; // 在 state 之前声明，便于 onRam 闭包引用 state
 
 
-  // ------------------------------------------------------------------ state
+  // ------------------------------------------------------------------ 状态
   const state = {
     mode: 'foot',          // 'foot' | 'driving'
-    viewMode: 'third',     // 'third' | 'first' — also used inside cars/planes
-    lookOffset: 0,         // head turn while driving in first person
-    interior: null,        // currently entered interior, or null when outside
-    floorY: 0,             // >0 while standing on a tower's / landmark's observation deck
-    floorIndex: 0,         // selected landmark floor (0 = lobby, 1..20 = levels)
+    viewMode: 'third',     // 'third' | 'first' — 车辆 / 飞机内也使用
+    lookOffset: 0,         // 第一人称驾车时的转头
+    interior: null,        // 当前进入的室内空间，在室外时为 null
+    floorY: 0,             // 站在高楼 / 地标观景台上时大于 0
+    floorIndex: 0,         // 选中的地标楼层（0 = 大堂，1..20 = 楼层）
     currentCar: null,
-    yaw: Math.PI,          // camera orbit yaw (start looking down +Z? -> toward road)
+    yaw: Math.PI,          // 相机环绕偏航（初始朝 +Z 俯视？-> 朝向道路）
     pitch: 0.28,
     distance: 6.2,
     wanted: 0,
     wantedTimer: 0,
     cash: 250,
-    stolenCash: 0,         // un-laundered loot; confiscated when arrested
-    time: 18.5,            // hours 0-24
-    dayLength: 300,        // seconds per full day
+    stolenCash: 0,         // 未洗白的赃款；被捕时没收
+    time: 18.5,            // 小时 0-24
+    dayLength: 300,        // 一整天对应的秒数
     hp: 100,
-    weapon: 0,             // equipped weapon index (see WEAPONS)
-    sleeping: false,       // true while the sleep fade is playing
+    weapon: 0,             // 当前武器索引（见 WEAPONS）
+    sleeping: false,       // 睡眠淡出动画播放期间为 true
     started: false,
     paused: true,
     lockFailed: false,
@@ -440,15 +440,15 @@ export async function boot() {
     lastDistrict: '',
     lastDt: 0,
   };
-  state.yaw = player.yaw + Math.PI; // camera behind player
+  state.yaw = player.yaw + Math.PI; // 相机在玩家身后
   state.pitch = 0.2;
 
-  // One place for "caught": restore health, clear heat and send the player back.
+  // 「被抓」统一入口：恢复生命、清除通缉并送回起点。
   function arrestPlayer(reason = '被警方逮捕') {
     state.hp = 100;
     state.wanted = 0;
     state.wantedTimer = 0;
-    // Ill-gotten gains are confiscated; the starting cash is safe.
+    // 非法所得会被没收；初始资金安全。
     const taken = Math.min(state.cash, state.stolenCash);
     state.cash -= taken;
     state.stolenCash = 0;
@@ -478,7 +478,7 @@ export async function boot() {
     hud.toast(`${reason} · 已送回起点${taken > 0 ? ` · 赃款 $${taken} 被没收` : ''}`, 'bad', 3200);
   }
 
-  // Single entry point for all player damage (police bullets, car rams, rockets).
+  // 所有玩家伤害的统一入口（警弹、撞车、火箭弹）。
   function damagePlayer(amount, reason = '受伤') {
     if (state.hp <= 0) return;
     state.hp = Math.max(0, state.hp - amount);
@@ -487,7 +487,7 @@ export async function boot() {
     if (state.hp <= 0) arrestPlayer(reason + '倒地');
   }
 
-  // Sleep in a bed: fade to black, restore health, clear heat and wake at dawn.
+  // 在床上睡觉：淡出到黑、恢复生命、清除通缉，清晨醒来。
   function sleepInBed(bed) {
     if (state.sleeping) return;
     state.sleeping = true;
@@ -499,7 +499,7 @@ export async function boot() {
       state.wantedTimer = 0;
       state.floorY = 0;
       state.floorIndex = 0;
-      // wake up standing beside the bed, next morning
+      // 第二天早上站在床边醒来
       player.position.set(bed.position.x, player.floorY ? player.floorY(bed.position.x, bed.position.z) : 0, bed.position.z);
       player.velocity.set(0, 0, 0);
       state.time = 8;
@@ -520,7 +520,7 @@ export async function boot() {
     station: policeStation,
     onToast: (msg, kind) => hud.toast(msg, kind),
     onRam: (nx, nz, speed) => {
-      // knocked around by a police car: shove the player and cost some health
+      // 被警车撞到：推开玩家并扣一些血
       const target = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar : player;
       target.velocity.x += nx * speed * 0.55;
       target.velocity.z += nz * speed * 0.55;
@@ -531,8 +531,8 @@ export async function boot() {
     },
   });
 
-  // Foot police: armed officers that deploy on the wanted level. Their tracers
-  // are red; getting hit drains the player's HP shown on the HUD.
+  // 步行警察：通缉时出动的武装警员。他们的曳光弹
+  // 是红色的；命中会扣掉 HUD 上显示的玩家生命。
   const cops = new CopManager(scene, layout, colliders, camera, {
     onFire: (from, to) => spawnTracer(from, to, 0xff5a4d),
     onHitPlayer: (dmg) => damagePlayer(dmg, '中弹！'),
@@ -544,9 +544,9 @@ export async function boot() {
     onToast: (msg, kind) => hud.toast(msg, kind),
   });
 
-  // Citizen witnesses: seeing a crime makes them pull out a phone and call the
-  // police. Once the call goes through, the wanted level rises and the police
-  // are alerted so cars/officers arrive promptly.
+  // 市民目击者：看到犯罪会掏出手机报警。
+  // 电话接通后通缉星级上升，警方进入警戒，
+  // 警车 / 警员会迅速赶到。
   const reports = new ReportSystem(scene, {
     onReport: (pos, severity, witness) => {
       state.wanted = Math.min(5, state.wanted + Math.max(0.5, severity));
@@ -561,7 +561,7 @@ export async function boot() {
     const pos = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
       ? state.currentCar.position : player.position;
     if (!reports.callPolice(pos)) return false;
-    // A 911 call dispatches units to the caller without making them a suspect.
+    // 911 报警把警力派给报警人，但不会把他变成嫌疑人。
     if (state.wanted <= 0) {
       police.callout(pos);
       cops.callout(pos);
@@ -571,9 +571,9 @@ export async function boot() {
   }
   state.callPolice = callPolice;
 
-  // ------------------------------------------------------------------ aircraft
-  // Planes live in the shared `cars` array so they inherit shooting, minimap
-  // and headlight handling; traffic only drives its own `vehicles` list.
+  // ------------------------------------------------------------------ 飞机
+  // 飞机放在共享的 `cars` 数组里，因此自动继承射击、小地图
+  // 和车灯逻辑；交通系统只驾驶它自己的 `vehicles` 列表。
   for (const [af, field] of airfields.entries()) {
     for (const [i, spot] of [field.start, field.start2].entries()) {
       const idx = af * 2 + i;
@@ -591,10 +591,10 @@ export async function boot() {
   }
   const DUMMY_INPUT = { isDown: () => false, pressed: () => false, axisX: 0, axisY: 0, mouseDown: false };
 
-  // ------------------------------------------------------------------ helicopters
-  // Rotorcraft share the aircraft arrays/camera/HUD but take off vertically.
-  // One sits in a downtown park so it is easy to find on foot; each airfield
-  // gets one as well. Pads are visible from the air thanks to the painted H.
+  // ------------------------------------------------------------------ 直升机
+  // 旋翼机共用飞机数组 / 相机 / HUD，但可以垂直起降。
+  // 一架停在市中心的公园里，方便步行找到；每个机场
+  // 也各有一架。涂绘的 H 标志让停机坪从空中清晰可见。
   const helicopters = [];
   const helipads = [];
   const spawnHelicopter = (x, z, name, color) => {
@@ -618,7 +618,7 @@ export async function boot() {
     spawnHelicopter(120, field.z + 60, `HAWK H-${i + 2}`, i % 2 ? 0xc9a2d8 : 0x9fd6b0);
   });
 
-  // ------------------------------------------------------------------ shooting
+  // ------------------------------------------------------------------ 射击
   const raycaster = new THREE.Raycaster();
   const tracers = [];
   const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9 });
@@ -627,12 +627,12 @@ export async function boot() {
 
   function handleShoot(from, to, weapon = currentWeapon()) {
     window.__SHOTS__ = (window.__SHOTS__ || 0) + 1;
-    vmBobKick = weapon.splash ? 1.8 : 1; // heavier recoil for the launcher
+    vmBobKick = weapon.splash ? 1.8 : 1; // 火箭筒后坐力更大
     const range = weapon.range || 130;
     const dmg = weapon.damage ?? 34;
     const dir = to.clone().sub(from).normalize();
 
-    // approximate building hit test: walk along the ray against colliders
+    // 近似建筑命中检测：沿射线对照碰撞体逐步前进
     let hitDist = range;
     let hitPoint = null;
     const step = 1.2;
@@ -648,7 +648,7 @@ export async function boot() {
       if (inside) { hitDist = d; hitPoint = new THREE.Vector3(px, py, pz); break; }
     }
 
-    // nearest target wins; pedestrians, named NPCs and cops all have hp now
+    // 最近的目标获胜；行人、有名字的 NPC 和警察现在都有 hp
     let pedHit = null, pedDist = hitDist;
     for (const ped of traffic.peds) {
       if (ped.alive === false) continue;
@@ -681,7 +681,7 @@ export async function boot() {
     else if (carHit) end = from.clone().addScaledVector(dir, carDist);
     else end = hitPoint || from.clone().addScaledVector(dir, hitDist);
 
-    // direct-hit damage
+    // 直接命中的伤害
     let violent = false;
     if (copHit) {
       copHit.damage(dmg);
@@ -713,19 +713,19 @@ export async function boot() {
     }
     if (violent) {
       flash();
-      // Nearby citizens see the shooting and dial 911.
+      // 附近市民看到开枪会拨打 911。
       reports.witness(end, weapon.splash ? 2.2 : (pedHit || npcHit ? 1.6 : 1.1),
         [...traffic.peds, ...npcMgr.list]);
     }
 
-    // rocket launcher: area damage around the impact point
+    // 火箭筒：命中点周围的范围伤害
     if (weapon.splash > 0) explodeAt(end, weapon.splash, dmg);
 
     spawnTracer(from, end, weapon.tracer, weapon.splash ? 3.4 : 1);
     flashLight(from, weapon.splash ? 90 : 40);
   }
 
-  // Area explosion: damages everyone near the blast and pushes cars away.
+  // 范围爆炸：伤害爆炸点附近所有目标并推开车辆。
   function explodeAt(center, radius, damage) {
     spawnExplosion(center, radius);
     window.__EXPLOSIONS__ = (window.__EXPLOSIONS__ || 0) + 1;
@@ -746,7 +746,7 @@ export async function boot() {
       c.velocity.x += (dx / l) * 12;
       c.velocity.z += (dz / l) * 12;
     }
-    // shooting yourself with a rocket hurts
+    // 火箭弹打到自己也会受伤
     if (within(player.position)) damagePlayer(28, '被自己的火箭炸伤');
   }
 
@@ -770,7 +770,7 @@ export async function boot() {
     m.lookAt(b);
     scene.add(m);
     tracers.push({ mesh: m, life: thick > 2 ? 0.22 : 0.08 });
-    // impact sparks
+    // 命中火花
     const sp = new THREE.Mesh(new THREE.SphereGeometry(0.12 * thick, 6, 5), tracerMat.clone());
     sp.material.color.setHex(color);
     sp.position.copy(b);
@@ -778,7 +778,7 @@ export async function boot() {
     tracers.push({ mesh: sp, life: 0.12, grow: true });
   }
 
-  // Expanding fireball for the rocket launcher.
+  // 火箭筒火球的扩散动画。
   const explosions = [];
   function spawnExplosion(center, radius) {
     const mat = new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.85, depthWrite: false });
@@ -824,24 +824,24 @@ export async function boot() {
     setTimeout(() => (flashEl.style.opacity = '0'), 60);
   }
 
-  // ------------------------------------------------------------------ first-person viewmodel
-  // Built in a local frame pointing down -Z from the eye; the group is parented to
-  // the camera so it inherits the view transform automatically.
+  // ------------------------------------------------------------------ 第一人称武器模型
+  // 在从眼睛沿 -Z 指向的局部坐标系中构建；模型组挂在相机下，
+  // 因此自动继承视角变换。
   const viewmodel = new THREE.Group();
   viewmodel.visible = false;
-  // Authored at ~1 unit = 10 cm; scaled to sit as a compact sidearm in the corner.
+  // 按约 1 单位 = 10 厘米制作；缩放后作为角落里紧凑的配枪。
   viewmodel.scale.setScalar(0.85);
   camera.add(viewmodel);
-  // Inner rigid body keeps the authored barrel aim toward the crosshair; the outer
-  // group only carries walk bob / recoil, so the weapon follows the camera rigidly
-  // without lag or drift off the centre sight.
+  // 内层刚体保持制作时的枪管指向准星；外层组只负责
+  // 走路晃动和后坐力，因此武器刚性跟随相机，
+  // 不会滞后或偏离中央准星。
   const vmGunRig = new THREE.Group();
   vmGunRig.rotation.set(0.03, -0.2, 0.03);
   viewmodel.add(vmGunRig);
-  scene.add(camera); // camera must be in the graph for children to render
-  const vmWeaponGroups = []; // one rig per weapon, only the equipped one is visible
+  scene.add(camera); // 相机必须挂在场景图中，子对象才会渲染
+  const vmWeaponGroups = []; // 每把武器一个装备架，只显示当前装备的那把
   {
-    // Self-lit so the weapon reads clearly in any lighting (day, dusk, night).
+    // 使用自发光材质，让武器在任何光照（白天、黄昏、夜晚）下都清晰。
     const vmGun = new THREE.MeshStandardMaterial({ color: 0x34383f, emissive: 0x1e232b, emissiveIntensity: 1, metalness: 0.35, roughness: 0.45 });
     const vmGunHi = new THREE.MeshStandardMaterial({ color: 0x5e6672, emissive: 0x3a4049, emissiveIntensity: 1, metalness: 0.5, roughness: 0.3 });
     const vmGlove = new THREE.MeshStandardMaterial({ color: 0x2c8098, emissive: 0x123842, emissiveIntensity: 1, roughness: 0.8 });
@@ -849,7 +849,7 @@ export async function boot() {
     const vmOlive = new THREE.MeshStandardMaterial({ color: 0x4a5039, emissive: 0x1a1e12, emissiveIntensity: 1, metalness: 0.3, roughness: 0.7 });
     const vmRust = new THREE.MeshStandardMaterial({ color: 0x6b4230, emissive: 0x2a160c, emissiveIntensity: 1, metalness: 0.5, roughness: 0.5 });
 
-    const AX = 0.165; // lateral offset of the whole weapon
+    const AX = 0.165; // 整把武器的横向偏移
     const hands = (b) => {
       b(0.20, 0.20, 0.22, vmGlove, AX, -0.66, -0.66, 0.34);
       b(0.20, 0.28, 0.20, vmGlove, AX + 0.03, -0.88, -0.46, 0.5);
@@ -865,7 +865,7 @@ export async function boot() {
       };
     };
 
-    // 1) PISTOL — compact sidearm (original model)
+    // 1) 手枪 — 紧凑配枪（原始模型）
     {
       const bx = mkGroup();
       bx(0.17, 0.15, 0.86, vmGunHi, AX, -0.30, -1.28);
@@ -878,42 +878,42 @@ export async function boot() {
       bx(0.14, 0.42, 0.19, vmGun, AX, -0.66, -0.70, 0.34);
       hands(bx);
     }
-    // 2) RIFLE — long barrel, magazine, stock, foregrip
+    // 2) 步枪 — 长枪管、弹匣、枪托、前握把
     {
       const bx = mkGroup();
-      bx(0.13, 0.16, 1.35, vmGunHi, AX, -0.28, -1.85); // upper receiver
-      bx(0.12, 0.11, 1.05, vmGun, AX, -0.40, -1.70);   // lower
-      bx(0.07, 0.07, 0.85, vmGun, AX, -0.28, -2.65);   // long barrel
-      bx(0.10, 0.10, 0.14, vmGunHi, AX, -0.28, -3.02); // muzzle brake
-      bx(0.035, 0.07, 0.05, vmGunHi, AX, -0.15, -2.85); // front sight
-      bx(0.16, 0.05, 0.30, vmGunHi, AX, -0.14, -1.35); // carry rail
-      bx(0.11, 0.34, 0.16, vmGun, AX, -0.62, -1.45, 0.20); // angled magazine
-      bx(0.14, 0.30, 0.42, vmGun, AX, -0.46, -0.72);   // stock
-      bx(0.10, 0.24, 0.14, vmGun, AX, -0.60, -1.10, 0.18); // grip
-      bx(0.06, 0.16, 0.06, vmGunHi, AX, -0.50, -2.10); // foregrip
+      bx(0.13, 0.16, 1.35, vmGunHi, AX, -0.28, -1.85); // 上机匣
+      bx(0.12, 0.11, 1.05, vmGun, AX, -0.40, -1.70);   // 下机匣
+      bx(0.07, 0.07, 0.85, vmGun, AX, -0.28, -2.65);   // 长枪管
+      bx(0.10, 0.10, 0.14, vmGunHi, AX, -0.28, -3.02); // 枪口制退器
+      bx(0.035, 0.07, 0.05, vmGunHi, AX, -0.15, -2.85); // 准星
+      bx(0.16, 0.05, 0.30, vmGunHi, AX, -0.14, -1.35); // 提把导轨
+      bx(0.11, 0.34, 0.16, vmGun, AX, -0.62, -1.45, 0.20); // 斜插弹匣
+      bx(0.14, 0.30, 0.42, vmGun, AX, -0.46, -0.72);   // 枪托
+      bx(0.10, 0.24, 0.14, vmGun, AX, -0.60, -1.10, 0.18); // 握把
+      bx(0.06, 0.16, 0.06, vmGunHi, AX, -0.50, -2.10); // 前握把
       hands(bx);
     }
-    // 3) ROCKET LAUNCHER — fat tube over the shoulder with a grip and sight
+    // 3) 火箭筒 — 肩扛粗管，带握把和瞄具
     {
       const bx = mkGroup();
-      bx(0.30, 0.30, 2.10, vmRust, AX, -0.20, -2.30);  // main tube
-      bx(0.34, 0.34, 0.16, vmGunHi, AX, -0.20, -3.30); // muzzle ring
-      bx(0.32, 0.32, 0.14, vmGunHi, AX, -0.20, -1.28); // rear ring
-      bx(0.16, 0.10, 0.30, vmGun, AX, -0.42, -2.05);   // trigger housing
-      bx(0.12, 0.36, 0.16, vmGun, AX, -0.58, -2.00, 0.20); // vertical grip
-      bx(0.06, 0.14, 0.06, vmGunHi, AX, 0.02, -1.55);  // iron sight
-      bx(0.22, 0.06, 0.40, vmGunHi, AX, -0.06, -2.45); // top rail
+      bx(0.30, 0.30, 2.10, vmRust, AX, -0.20, -2.30);  // 主发射管
+      bx(0.34, 0.34, 0.16, vmGunHi, AX, -0.20, -3.30); // 枪口环
+      bx(0.32, 0.32, 0.14, vmGunHi, AX, -0.20, -1.28); // 尾部环
+      bx(0.16, 0.10, 0.30, vmGun, AX, -0.42, -2.05);   // 扳机组件
+      bx(0.12, 0.36, 0.16, vmGun, AX, -0.58, -2.00, 0.20); // 垂直握把
+      bx(0.06, 0.14, 0.06, vmGunHi, AX, 0.02, -1.55);  // 机械瞄具
+      bx(0.22, 0.06, 0.40, vmGunHi, AX, -0.06, -2.45); // 顶部导轨
       bx(0.20, 0.30, 0.20, vmGlove, AX, -0.52, -2.00, 0.20);
       bx(0.18, 0.26, 0.20, vmSkin, AX, -0.62, -1.98, 0.20);
     }
   }
-  // muzzle marker in camera space, used for tracer origins in first person
+  // 相机空间中的枪口标记，用于第一人称曳光弹起点
   const fpMuzzle = new THREE.Object3D();
   fpMuzzle.position.set(0.165, -0.31, -1.9);
   vmGunRig.add(fpMuzzle);
   function applyViewmodelWeapon() {
     for (let i = 0; i < vmWeaponGroups.length; i++) vmWeaponGroups[i].visible = (i === state.weapon);
-    // Scale the whole rig down for the compact pistol, up for heavier weapons.
+    // 手枪整体缩小，重型武器整体放大。
     viewmodel.scale.setScalar(state.weapon === 0 ? 0.85 : state.weapon === 1 ? 0.8 : 0.72);
   }
   applyViewmodelWeapon();
@@ -925,13 +925,13 @@ export async function boot() {
     const bobX = Math.cos(player.walkPhase) * 0.006 * bobAmt;
     const bobY = Math.abs(Math.sin(player.walkPhase)) * 0.006 * bobAmt;
     vmBobKick = Math.max(0, vmBobKick - dt * 8);
-    // Weapon is parented to the main camera, so all motion here is camera-local.
+    // 武器挂在相机下，因此这里的所有运动都是相机局部的。
     viewmodel.position.set(bobX, bobY - vmBobKick * 0.02, vmBobKick * 0.04);
     viewmodel.rotation.set(0, 0, vmBobKick * 0.1);
   }
   function hideViewmodel() { viewmodel.visible = false; }
 
-  // ------------------------------------------------------------------ HUD wiring
+  // ------------------------------------------------------------------ HUD 接线
   function updateHUD(dt) {
     const flying = state.mode === 'flying';
     const vehicle = (state.mode === 'driving' || flying) ? state.currentCar : null;
@@ -951,7 +951,7 @@ export async function boot() {
     }
     el('cashVal').textContent = state.cash.toLocaleString('en-US');
 
-    // player health — police gunfire drains this
+    // 玩家生命 — 警弹会扣这个
     const hpPct = Math.max(0, Math.min(100, state.hp));
     el('healthBarFill').style.width = `${hpPct}%`;
     el('healthBarFill').style.background = hpPct > 50
@@ -959,18 +959,18 @@ export async function boot() {
       : hpPct > 25 ? '#ffd24d' : '#ff3b54';
     el('healthVal').textContent = Math.round(hpPct);
 
-    // equipped weapon
+    // 当前装备武器
     const w = currentWeapon();
     el('weaponName').textContent = w.name;
     el('weaponIcon').textContent = w.splash ? '✦' : w.id === 'rifle' ? '▬' : '▰';
     el('weaponHud').classList.toggle('show', state.mode === 'foot');
 
-    // clock
+    // 时钟
     const h = Math.floor(state.time);
     const m = Math.floor((state.time - h) * 60);
     el('clock').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} · 第一天`;
 
-    // district name based on position
+    // 根据位置显示区域名
     const pos = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
     const name = districtName(pos, layout);
     if (name !== state.lastDistrict) {
@@ -978,7 +978,7 @@ export async function boot() {
       el('district').textContent = name;
     }
 
-    // Crosshair: in first person it is the actual aim point, so always show it.
+    // 准星：第一人称下它就是实际瞄准点，始终显示。
     const fpNow = state.viewMode === 'first' && state.mode === 'foot';
     document.body.classList.toggle('firstperson', fpNow);
     el('crosshair').classList.toggle('show', state.mode === 'foot' && (player.aiming || fpNow));
@@ -994,10 +994,10 @@ export async function boot() {
     p.classList.toggle('show', !!html);
   }
 
-  // ------------------------------------------------------------------ landmark floor selector
-  // 888 m landmarks can stop at any of their 20 floors. The panel mirrors the
-  // navigation search UI; picking a floor teleports the player to that level's
-  // observation platform while `state.floorY` tracks the standing height.
+  // ------------------------------------------------------------------ 地标楼层选择
+  // 888 米地标可以停在其中任意 20 层。面板参照
+  // 导航搜索界面；选择楼层后玩家传送到该层的
+  // 观景平台，`state.floorY` 记录当前站立高度。
   const floorPanel = el('floorPanel');
   const floorTitle = el('floorTitle');
   const floorGrid = el('floorGrid');
@@ -1071,21 +1071,21 @@ export async function boot() {
       try {
         const req = renderer.domElement.requestPointerLock();
         if (req && typeof req.catch === 'function') req.catch(() => {});
-      } catch (_) { /* ignore */ }
+      } catch (_) { /* 忽略 */ }
     }
   }
   state.openFloorPanel = openFloorPanel;
   state.closeFloorPanel = closeFloorPanel;
   state.goToFloor = goToFloor;
 
-  // ------------------------------------------------------------------ enter/exit
-  // Ride a downtown tower's lift between the ground-floor lobby and the roof
-  // observation deck. The 888 m landmarks instead open the floor selector.
+  // ------------------------------------------------------------------ 进出
+  // 乘坐市中心高楼电梯，在一层大堂与楼顶观景台之间往返。
+  // 888 米地标则打开楼层选择面板。
   function rideElevator(tower) {
     if (!tower || !tower.isTower) return;
     if (tower.isLandmark || tower.isFloorLandmark) { openFloorPanel(tower); return; }
     if (state.floorY > 0.5) {
-      // going down to the lobby
+      // 下到大堂
       state.floorY = 0;
       player.position.set(tower.elevator.x, 0.12, tower.elevator.z + 1.2);
       player.velocity.set(0, 0, 0);
@@ -1093,7 +1093,7 @@ export async function boot() {
       player.colliders = tower.solids;
       hud.toast(`回到 ${tower.name} 大堂`);
     } else {
-      // going up to the observation deck
+      // 上到观景台
       state.floorY = tower.deckY;
       player.position.set(tower.roofSpot.x, tower.deckY, tower.roofSpot.z + 1.6);
       player.velocity.set(0, 0, 0);
@@ -1139,7 +1139,7 @@ export async function boot() {
       hud.toast('下车');
       return;
     }
-    // aircraft first: the runway is a fair walk from the city centre
+    // 飞机优先：跑道离市中心有一段不短的路
     let plane = null, planeD = 7.5;
     for (const p of planes) {
       const d = p.doorPosition(_v).distanceTo(player.position);
@@ -1160,7 +1160,7 @@ export async function boot() {
         : 'W 油门 · ↑ 抬轮 · A/D 滚转 · 空格刹车 · V 座舱', 'gold', 5200);
       return;
     }
-    // find nearest enterable car (police cars are off-limits while pursuing)
+    // 找最近的可进入车辆（警车追捕时不可上）
     let best = null, bestD = 4.2;
     for (const c of cars) {
       if (c.isPolice || c.isPlane) continue;
@@ -1184,7 +1184,7 @@ export async function boot() {
       hud.toast('按住 W 加速 · 空格手刹漂移');
     }
   }
-  // Robbery: hold up the nearest eligible target on foot (R key / touch button).
+  // 抢劫：步行劫持最近的目标（R 键 / 触屏按钮）。
   function doRobbery() {
     if (!state.started || state.mode !== 'foot' || state.sleeping) return false;
     const target = robbery.findTarget({
@@ -1202,7 +1202,7 @@ export async function boot() {
       return false;
     }
 
-    // Cash + heat. Cash is tracked as "stolen" so an arrest confiscates it.
+    // 现金 + 通缉。现金记为「赃款」，被捕时会没收。
     if (result.amount > 0) {
       state.cash += result.amount;
       state.stolenCash += result.amount;
@@ -1210,13 +1210,13 @@ export async function boot() {
     state.wanted = Math.min(5, state.wanted + result.wanted);
     state.wantedTimer = Math.max(state.wantedTimer, result.timer);
     flash();
-    // Passers-by see the hold-up and report it too.
+    // 路人看到抢劫也会报警。
     reports.witness(player.position, result.type === 'shop' ? 2.0 : 1.2,
       [...traffic.peds, ...npcMgr.list]);
 
     const who = result.type === 'shop' ? '便利店' : (result.name || result.label);
     if (result.type === 'car') {
-      // Carjack: enter the vehicle directly, like the F key would.
+      // 劫车：像按 F 一样直接进入车辆。
       const car = target.entity;
       state.mode = 'driving';
       state.currentCar = car;
@@ -1240,7 +1240,7 @@ export async function boot() {
 
   const _v = new THREE.Vector3();
 
-  // ------------------------------------------------------------------ input events
+  // ------------------------------------------------------------------ 输入事件
   function toggleView() {
     if (state.mode === 'flying') {
       state.viewMode = state.viewMode === 'first' ? 'third' : 'first';
@@ -1248,14 +1248,14 @@ export async function boot() {
       return;
     }
     if (state.mode === 'driving') {
-      // Car cockpit: the driver looks along the car's own heading, and the
-      // windshield HUD turns on so the route stays readable while steering.
+      // 驾驶舱视角：司机沿车辆自身朝向看出去，并开启
+      // 挡风玻璃 HUD，让转向时路线依然可读。
       const toFirst = state.viewMode !== 'first';
       state.viewMode = toFirst ? 'first' : 'third';
       state.lookOffset = 0;
       state.pitch = 0;
       if (toFirst) {
-        state.yaw = state.currentCar.yaw + Math.PI; // guidance forward = car forward
+        state.yaw = state.currentCar.yaw + Math.PI; // 前进指引 = 车头方向
         state.hudNav = true;
       }
       hud.toast(toFirst ? '车头第一人称 · 抬头导航已开启' : '追尾视角');
@@ -1265,10 +1265,10 @@ export async function boot() {
     const order = ['third', 'first', 'front'];
     const prev = state.viewMode;
     state.viewMode = order[(order.indexOf(prev) + 1) % order.length];
-    // pitch is stored with ONE convention everywhere now: positive = look down.
-    // The first-person branch used to negate it, which made the camera snap to the
-    // opposite vertical aim on every switch. Just clamp to the new mode's range so
-    // the player keeps looking where they were looking.
+    // 现在所有地方统一 pitch 约定：正值 = 向下看。
+    // 第一人称分支过去会取反，导致每次切换视角时
+    // 相机都跳到相反的垂直朝向。现在只需按新模式的范围钳制，
+    // 玩家就能保持原本看向的方向。
     const first = state.viewMode === 'first';
     const max = first ? 1.35 : 1.05;
     const min = first ? -1.35 : -0.42;
@@ -1277,7 +1277,7 @@ export async function boot() {
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
   window.addEventListener('keydown', (e) => {
-    // Landmark floor selector: number keys jump to a floor, Esc closes.
+    // 地标楼层选择：数字键跳到对应楼层，Esc 关闭。
     if (state.floorOpen) {
       e.stopPropagation();
       if (e.code === 'Escape') { e.preventDefault(); closeFloorPanel(); return; }
@@ -1285,12 +1285,12 @@ export async function boot() {
       if (digit) {
         e.preventDefault();
         const d = Number(digit[1]);
-        goToFloor(d === 0 ? 10 : d); // 0 = 10th floor
+        goToFloor(d === 0 ? 10 : d); // 0 = 10 楼
         return;
       }
       return;
     }
-    // While a text field has focus, typing must not drive the character.
+    // 文本框获得焦点时，输入绝不能驱动角色。
     if (state.chatOpen || state.navOpen) return;
     if (e.code === 'KeyN') { openNav(); return; }
     if (e.code === 'Escape' && nav.active) { cancelNav(); return; }
@@ -1301,7 +1301,7 @@ export async function boot() {
     if (e.code === 'KeyG') { if (state.started) toggleHudNav(); }
     if (e.code === 'KeyR') { if (state.started) doRobbery(); }
     if (e.code === 'KeyB') { if (state.started) callPolice(); }
-    // weapon selection (works on foot)
+    // 武器选择（步行时有效）
     if (e.code === 'Digit1') selectWeapon(0);
     if (e.code === 'Digit2') selectWeapon(1);
     if (e.code === 'Digit3') selectWeapon(2);
@@ -1311,19 +1311,19 @@ export async function boot() {
     }
     if (e.code === 'Escape') { document.exitPointerLock && document.exitPointerLock(); }
   });
-  // exposed for automated tests / on-screen buttons
+  // 暴露给自动化测试 / 屏幕按钮使用
   state.toggleVehicle = () => tryToggleVehicle();
   state.toggleView = toggleView;
   state.cycleWeapon = () => selectWeapon(state.weapon + 1);
 
-  // ------------------------------------------------------------------ touch
-  // Detect phones/tablets once; `?touch=1` forces it on for desktop testing.
+  // ------------------------------------------------------------------ 触屏
+  // 只检测一次手机 / 平板；`?touch=1` 可在桌面上强制开启以便测试。
   const touchEnabled = isTouchDevice() || new URLSearchParams(location.search).get('touch') === '1';
   const touch = new TouchControls({ input, state, canvas: renderer.domElement, dom: {}, enabled: touchEnabled });
 
-  // ------------------------------------------------------------------ network
-  // One room per server. `net.update()` is called every frame even while paused
-  // so remote avatars keep moving smoothly when a local player releases the mouse.
+  // ------------------------------------------------------------------ 网络
+  // 每台服务器一个房间。即使暂停也每帧调用 `net.update()`，
+  // 这样本地玩家松开鼠标后远端角色仍能平滑移动。
   let net;
   state.chatOpen = false;
   const chatPanel = el('chat');
@@ -1364,7 +1364,7 @@ export async function boot() {
     chatInput.disabled = false;
     chatInput.focus();
     chatInput.select();
-    // the browser needs focus for typing; desktop pointer lock has to go
+    // 浏览器需要焦点才能输入；桌面指针锁定必须让位
     if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -1373,7 +1373,7 @@ export async function boot() {
     state.chatOpen = false;
     chatInput.value = '';
     chatInput.blur();
-    input.down.clear(); // avoid keys stuck from typing
+    input.down.clear(); // 避免输入文字时按键卡住
     chatPanel.classList.remove('show');
     if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
       renderer.domElement.requestPointerLock();
@@ -1388,7 +1388,7 @@ export async function boot() {
   };
   if (chatInput) {
     chatInput.addEventListener('keydown', (e) => {
-      e.stopPropagation(); // keep the global WASD/F/V handlers out of the text field
+      e.stopPropagation(); // 全局 WASD/F/V 处理器不拦截文本框
       if (e.code === 'Enter' || e.code === 'NumpadEnter') {
         e.preventDefault();
         state.sendChat(chatInput.value);
@@ -1411,7 +1411,7 @@ export async function boot() {
         moving: driving
           ? (state.currentCar.speed || 0) > 0.6
           : Math.hypot(player.velocity.x, player.velocity.z) > 0.5,
-        // flying peers are shown as vehicles; their altitude rides on `y`
+        // 飞行中的其他玩家显示为车辆；高度放在 `y` 上
         mode: driving ? 'driving' : 'foot',
         car: driving ? { x: pos.x, z: pos.z, yaw: state.currentCar.yaw } : null,
       };
@@ -1425,7 +1425,7 @@ export async function boot() {
     },
   });
 
-  // ------------------------------------------------------------------ navigation UI
+  // ------------------------------------------------------------------ 导航界面
   const navPanel = el('navSearch');
   const navInput = el('navInput');
   const navSuggest = el('navSuggest');
@@ -1500,11 +1500,11 @@ export async function boot() {
     input.down.clear();
     navPanel.classList.remove('show');
     if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
-      // Headless/unfocused documents reject pointer lock; navigation must still work.
+      // 无头 / 未聚焦的文档会拒绝指针锁定；导航仍必须可用。
       try {
         const lockReq = renderer.domElement.requestPointerLock();
         if (lockReq && typeof lockReq.catch === 'function') lockReq.catch(() => {});
-      } catch (_) { /* ignore */ }
+      } catch (_) { /* 忽略 */ }
     }
   }
 
@@ -1558,18 +1558,18 @@ export async function boot() {
   el('navGo').addEventListener('click', () => { if (navChoices[navSel]) startNav(navChoices[navSel]); });
   el('navStop').addEventListener('click', () => cancelNav());
 
-  // mouse orbit. pitch convention everywhere: positive = look DOWN.
-  // In first person the view rotation uses -pitch (camera looks along -Z at pitch 0),
-  // in third person a larger pitch raises the orbit camera, so the raw sign is the
-  // same for both — only their mapping to screen differs.
+  // 鼠标环绕。统一 pitch 约定：正值 = 向下看。
+  // 第一人称视角用 -pitch（pitch 为 0 时相机沿 -Z 看），
+  // 第三人称中更大的 pitch 会抬高环绕相机，因此两者的原始符号
+  // 相同 — 只是映射方式不同。
   document.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement !== renderer.domElement) return;
     state.yaw -= e.movementX * 0.0026;
     const firstPerson = state.viewMode === 'first' && state.mode === 'foot';
     const carCockpit = state.viewMode === 'first' && state.mode === 'driving';
     if (carCockpit) {
-      // In the driver's seat the wheel controls heading; the mouse only turns
-      // your head, so guidance (which uses state.yaw) stays aligned to the car.
+      // 驾驶座里方向盘控制朝向；鼠标只转动
+      // 你的头，因此指引（使用 state.yaw）仍与车辆对齐。
       state.lookOffset = THREE.MathUtils.clamp(state.lookOffset - e.movementX * 0.0026, -1.35, 1.35);
     } else {
       state.yaw -= e.movementX * 0.0026;
@@ -1586,19 +1586,19 @@ export async function boot() {
       renderer.domElement.requestPointerLock();
     }
   });
-  // scroll wheel cycles weapons (only while locked in, on foot)
+  // 滚轮切换武器（仅在锁定且步行时）
   renderer.domElement.addEventListener('wheel', (e) => {
     if (!state.started || state.mode !== 'foot' || document.pointerLockElement !== renderer.domElement) return;
     e.preventDefault();
     selectWeapon(state.weapon + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
   document.addEventListener('pointerlockchange', () => {
-    // Navigation/search panels intentionally release the lock for typing; that
-    // must not pause the world or pop the help screen behind the panel.
+    // 导航 / 搜索面板会故意释放指针锁以便输入；此时
+    // 不能暂停世界，也不能把帮助界面弹到面板后面。
     if (touchEnabled || state.navOpen || state.chatOpen) return;
     const locked = document.pointerLockElement === renderer.domElement;
-    // Only a *lost* lock pauses the game. The initial state is "not locked", which
-    // must not freeze the world while the player is still reading the help screen.
+    // 只有「丢失」指针锁才暂停游戏。初始状态是「未锁定」，
+    // 玩家还在读帮助界面时不能冻结世界。
     state.hasLockStarted = state.hasLockStarted || locked;
     state.paused = state.hasLockStarted && !locked;
     if (state.hasLockStarted && !locked) {
@@ -1608,10 +1608,10 @@ export async function boot() {
     }
   });
 
-  // HUD hint when clicking
+  // 点击时的 HUD 提示
   hud.toast(touch.enabled ? '用左侧摇杆移动 · 右侧拖动视角' : '点击画面锁定鼠标开始游玩', 'gold', 4200);
 
-  // ------------------------------------------------------------------ day/night
+  // ------------------------------------------------------------------ 昼夜
   const skyDayTop = new THREE.Color(0x1a5a9e), skyDayBot = new THREE.Color(0xbcd3e6);
   const skyNightTop = new THREE.Color(0x02040c), skyNightBot = new THREE.Color(0x141c33);
   const skyDuskTop = new THREE.Color(0x2a2a6e), skyDuskBot = new THREE.Color(0xff8a5b);
@@ -1644,9 +1644,9 @@ export async function boot() {
       fogDay.b * dayF + fogDusk.b * duskF + fogNight.b * nightF
     );
 
-    // sun position arc + keep the shadow frustum centred on the player
+    // 太阳位置弧线 + 让阴影视锥始终跟着玩家
     const target = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
-    const angle = ((state.time - 6) / 12) * Math.PI; // 6h -> 0, 18h -> PI
+    const angle = ((state.time - 6) / 12) * Math.PI; // 6h -> 0，18h -> PI
     const elev = Math.sin(angle);
     const azim = Math.cos(angle);
     sun.target.position.set(target.x, 0, target.z);
@@ -1662,7 +1662,7 @@ export async function boot() {
     fill.intensity = 0.12 + dayF * 0.5 + duskF * 0.2;
     fill.position.set(target.x - 120, 90, target.z - 80);
 
-    // building windows glow at night (near set brightness, far set dimmer but lit)
+    // 夜晚建筑窗户发光（近处亮，远处稍暗但仍有光）
     const isNight = nightF > 0.5;
     const nightAmt = nightF + duskF * 0.55;
     scene.traverse((o) => {
@@ -1672,19 +1672,19 @@ export async function boot() {
     });
     for (const c of cars) c.setHeadlights(isNight || duskF > 0.4);
 
-    // floodlights around both airfields: faint in daylight, bright at night
+    // 两个机场周围的泛光灯：白天微弱，夜晚明亮
     for (const l of airfieldLights) {
       l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
     }
 
-    // one warm point light at the player/vehicle so the hero object is never a
-    // black silhouette at night, and a soft cool ambient for depth
+    // 玩家 / 车辆处放一个暖色点光源，让主体在夜里不会
+    // 变成纯黑剪影，再加柔和的冷色环境光增加层次
     heroLight.position.set(target.x, 6, target.z);
     heroLight.intensity = nightAmt * 85;
     hemi.position.set(0, 60, 0);
 
-    // headlight glare fades out for distant cars (the additive cones are otherwise
-    // bright white blobs at range)
+    // 远处车辆的车灯眩光淡出（否则加法光锥在远处变成
+    // 亮白色光斑）
     for (const c of cars) {
       const dx = c.position.x - target.x, dz = c.position.z - target.z;
       const dist = Math.hypot(dx, dz);
@@ -1695,11 +1695,11 @@ export async function boot() {
     }
   }
 
-  // ------------------------------------------------------- dynamic light budget
-  // Every visible PointLight is compiled into every lit material's shader. With
-  // two airports, three helicopters, police cars and the station there can be
-  // 19-25 of them, which is the main cause of sudden stutter. Keep only the
-  // nearest few enabled; the emissive lamp meshes stay visible regardless.
+  // ------------------------------------------------------- 动态光源预算
+  // 每个可见的 PointLight 都会被编译进所有受光材质的着色器。
+  // 两个机场、三架直升机、警车和警局加在一起能有
+  // 19-25 个，这是突发卡顿的主因。只启用最近的几个；
+  // 自发光灯头网格始终可见。
   let lightCap = lowSpec ? 2 : 8;
   let qualityLevel = lowSpec ? 2 : 0;
   const _lightPos = new THREE.Vector3();
@@ -1727,9 +1727,9 @@ export async function boot() {
     state.activePointLights = Math.min(lightCap, lightCandidates.length);
   }
 
-  // Three quality tiers: 0 full, 1 balanced, 2 fast. The loop watches measured
-  // FPS and steps down when the machine struggles, then steps back up when it
-  // recovers. Software renderers start at 2 and never try shadows.
+  // 三档画质：0 全画质、1 均衡、2 流畅。循环根据实测
+  // FPS 在机器吃力时降档，恢复后再升回。
+  // 软件渲染器从 2 档起步，绝不开启阴影。
   function applyQuality(level) {
     qualityLevel = THREE.MathUtils.clamp(level, 0, 2);
     const dprCap = qualityLevel === 0 ? 1.5 : qualityLevel === 1 ? 1.25 : 1;
@@ -1742,7 +1742,7 @@ export async function boot() {
     cullPointLights();
   }
 
-  // ------------------------------------------------------------------ main loop
+  // ------------------------------------------------------------------ 主循环
   const _camTmp = new THREE.Vector3();
   const _fwdCam = new THREE.Vector3();
   const _upCam = new THREE.Vector3();
@@ -1763,7 +1763,7 @@ export async function boot() {
     else renderer.domElement.requestPointerLock();
   }
 
-  // auto start once loaded, wait for first click to lock the pointer
+  // 加载后自动开始，等待首次点击以锁定指针
   setProgress(0.95, '准备就绪…');
   await frame();
   setProgress(1, '点击开始');
@@ -1779,9 +1779,9 @@ export async function boot() {
     help.classList.remove('show');
   });
 
-  // On software renderers, cull distant city chunks by player distance each frame.
-  // Each chunk's bounding sphere centre gives its world position; hide the ones far
-  // beyond the (already reduced) draw distance. Real GPUs skip this path entirely.
+  // 软件渲染器下每帧按玩家距离剔除远处城市区块。
+  // 用每个区块的包围球中心获得世界位置；隐藏远超
+  // （已经缩短的）绘制距离的那些。真实 GPU 完全跳过这条路径。
   const cityChunks = [];
   if (lowSpec) scene.traverse((o) => { if (o.isInstancedMesh && o.userData.isChunk) {
     const c = o.boundingSphere ? o.boundingSphere.center : null;
@@ -1796,16 +1796,16 @@ export async function boot() {
 
   function loop() {
     requestAnimationFrame(loop);
-    // Widen the draw distance in flight so the mountain / second airfield stay
-    // visible from the air; on the ground keep it tight for performance.
+    // 飞行时放宽绘制距离，让巨山 / 第二机场在空中
+    // 依然可见；地面时收紧以保证性能。
     const wantFar = state.mode === 'flying' ? CAM_FAR_FLY : CAM_FAR_GROUND;
     if (camera.far !== wantFar) { camera.far = wantFar; camera.updateProjectionMatrix(); }
-    // Keep the sky dome centred on the camera — the world is large enough that
-    // flying to the far airfield would otherwise push the camera outside it.
+    // 让天空罩始终以相机为中心 — 世界足够大，飞到
+    // 远处机场会把相机推出天空罩之外。
     sky.position.copy(camera.position);
-    // Software-renderer distance culling (throttled to every ~6 frames).
+    // 软件渲染器距离剔除（约每 6 帧一次）。
     if (cityChunks.length && (chunkTick++ % 6) === 0) {
-      // Follow the active vehicle when driving/flying, not the hidden player avatar.
+      // 驾车 / 飞行时跟随当前载具，而不是隐藏的玩家模型。
       const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
         ? state.currentCar.position : player.position;
       const px = focus.x, pz = focus.z;
@@ -1815,14 +1815,14 @@ export async function boot() {
         ch.mesh.visible = (dx * dx + dz * dz) < radius * radius;
       }
     }
-    // Cap per-frame dt for stability, but do not let a slow frame starve the
-    // simulation: a 20 fps frame still advances the full 50 ms (real-time speed).
+    // 限制每帧 dt 以保证稳定，但不能让慢帧饿死模拟：
+    // 20 fps 的帧仍然推进完整 50 ms（真实时间速度）。
     const rawDt = Math.min(clock.getDelta(), 0.1);
     state.lastDt = rawDt;
     state.fps = state.fps ? state.fps * 0.9 + (1 / Math.max(rawDt, 0.0001)) * 0.1 : 1 / Math.max(rawDt, 0.0001);
 
-    // Measure real wall-clock FPS (rawDt is capped and cannot be used here).
-    // Two slow windows step quality down; four healthy windows step it back up.
+    // 测量真实墙钟 FPS（rawDt 已被钳制，不能用于此）。
+    // 两个慢窗口降一档；四个健康窗口升回一档。
     fpsWindowFrames++;
     const nowMs = performance.now();
     const windowMs = nowMs - fpsWindowStart;
@@ -1843,18 +1843,18 @@ export async function boot() {
 
     const paused = (state.paused && state.started) || state.navOpen;
     const dt = paused ? 0 : rawDt;
-    net.update(rawDt); // network keeps running even when locally paused
+    net.update(rawDt); // 即使本地暂停，网络也继续运行
 
     if (dt > 0) {
-      // time of day
+      // 一天中的时间
       state.time = (state.time + (dt / state.dayLength) * 24) % 24;
       updateSky();
 
       if (state.mode === 'foot') {
         if (!state.sleeping) player.update(dt, state.yaw, state.viewMode === 'first');
-        // swap to the room's own walls once the player is through the doorway
+        // 玩家完全进门后切换到房间自身的墙壁
         syncInteriorState();
-        // car collisions push the player out
+        // 车辆碰撞把玩家推开
         for (const c of cars) {
           if (c.isPlane && !c.onGround) continue;
           Car.pushPlayerOut(c, player);
@@ -1866,10 +1866,10 @@ export async function boot() {
       } else {
         const car = state.currentCar;
         car.update(dt, input, state.yaw);
-        // Cockpit view: keep the guidance yaw tied to the car's real heading
-        // (nav.update treats screen-forward as -state.yaw).
+        // 驾驶舱视角：指引偏航保持与车辆真实朝向绑定
+        // （nav.update 把屏幕前方视为 -state.yaw）。
         if (state.viewMode === 'first') state.yaw = car.yaw + Math.PI;
-        // player follows the car (hidden)
+        // 玩家跟随车辆（隐藏）
         player.position.set(car.position.x, 0, car.position.z);
         player.yaw = car.yaw;
         for (const c of cars) {
@@ -1877,17 +1877,17 @@ export async function boot() {
           Car.pushPlayerOut(c, player);
         }
       }
-      // aircraft simulate themselves (only the occupied one reads real input)
+      // 飞机自行模拟（只有玩家乘坐的那架读取真实输入）
       for (const p of planes) {
         p.update(dt, (state.mode === 'flying' && state.currentCar === p) ? input : DUMMY_INPUT, state.yaw);
       }
 
-      // traffic
+      // 交通
       traffic.update(dt, player.position, state.mode === 'driving' ? state.currentCar : null);
       npcMgr.update(dt, player.position);
       reports.update(dt);
 
-      // interact: lift / sleeping in a bed take priority over NPC conversation
+      // 交互：电梯 / 床上睡觉优先于 NPC 对话
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
         const lift = nearElevator(player.position, 3.2);
         const nb = nearBed(player.position, 2.6);
@@ -1904,19 +1904,19 @@ export async function boot() {
         }
       }
 
-      // wanted decay — if the player keeps out of trouble the heat (and the
-      // police presence) eventually fades away.
+      // 通缉衰减 — 只要玩家不再惹事，热度（以及
+      // 警力存在感）最终会消退。
       if (state.wanted > 0) {
         state.wantedTimer -= dt;
         if (state.wantedTimer <= 0) state.wanted = Math.max(0, state.wanted - dt * 0.12);
       }
 
-      // police pursuit (target is the player on foot or their car)
+      // 警车追捕（目标是步行的玩家或他们的车）
       const perpPos = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
       police.update(dt, perpPos, state.wanted);
       cops.update(dt, perpPos, state.wanted);
 
-      // tracers
+      // 曳光弹
       for (let i = tracers.length - 1; i >= 0; i--) {
         const t = tracers[i];
         t.life -= dt;
@@ -1934,14 +1934,14 @@ export async function boot() {
         muzzleLight.intensity = Math.max(0, (muzzleTimer / 0.05) * 40);
       }
 
-      // ---- camera
+      // ---- 相机
       const fp = state.viewMode === 'first' && state.mode === 'foot';
       const cockpit = state.viewMode === 'first' && state.mode === 'driving';
       if (state.mode === 'flying') {
         hideViewmodel();
         const plane = state.currentCar;
         if (state.viewMode === 'first') {
-          // cockpit: sit in the seat and inherit the airframe's full attitude
+          // 驾驶舱：坐在座椅上，继承机体完整姿态
           camera.position.copy(plane.cockpitPosition(_camTmp));
           camera.quaternion.copy(plane.group.quaternion).multiply(_viewFlip);
         } else {
@@ -1953,39 +1953,39 @@ export async function boot() {
           const look = _lookCam.copy(plane.position).addScaledVector(fwd, 14).addScaledVector(up, 2.5);
           camera.up.set(0, 1, 0);
           camera.lookAt(look);
-          camera.rotateZ(-plane.roll * 0.28); // a little of the bank comes through
+          camera.rotateZ(-plane.roll * 0.28); // 带一点点坡度感
         }
       } else if (fp) {
-        // First person: eye-level camera driven directly by the SAME yaw as the
-        // chase rig. The chase camera sits at +sin/+cos(yaw) and looks back toward
-        // the player, i.e. along (-sin(yaw), -cos(yaw)); a three.js camera looks
-        // along -Z at yaw 0, so its Euler yaw must be exactly state.yaw. Using
-        // state.yaw + PI here pointed the view 180 degrees backwards, so W walked
-        // away from where you were looking.
+        // 第一人称：视线高度相机由与追尾相机相同的 yaw 直接驱动。
+        // 追尾相机位于 +sin/+cos(yaw) 处并看向玩家，即沿
+        // (-sin(yaw), -cos(yaw))；three.js 相机在 yaw 0 时沿 -Z 看，
+        // 因此它的欧拉 yaw 必须恰好是 state.yaw。这里曾使用
+        // state.yaw + PI，导致视角整整转了 180 度，W 会走向
+        // 视线反方向。
         const lookYaw = state.yaw;
         const eye = new THREE.Vector3(player.position.x, player.position.y + player.eye, player.position.z);
-        // subtle head bob while walking / running
+        // 走路 / 跑步时轻微的头部晃动
         const spd = Math.hypot(player.velocity.x, player.velocity.z);
         const bobAmt = player.onGround ? Math.min(spd / 8, 1) : 0;
         const bobY = Math.sin(player.walkPhase * 2) * 0.035 * bobAmt;
         const bobX = Math.cos(player.walkPhase) * 0.025 * bobAmt;
-        // slight roll + dip while sprinting for a sense of speed
+        // 冲刺时轻微的侧倾 + 下沉，营造速度感
         const roll = Math.cos(player.walkPhase) * 0.012 * bobAmt;
         camera.position.copy(eye);
         camera.position.y += bobY;
-        // lateral bob along the camera's right vector (cos(yaw), -sin(yaw))
+        // 沿相机右向量 (cos(yaw), -sin(yaw)) 的横向晃动
         camera.position.x += Math.cos(lookYaw) * bobX;
         camera.position.z -= Math.sin(lookYaw) * bobX;
-        // pitch convention is "positive = look down"; a camera rotated by +pitch
-        // about X looks UP, so negate it. This makes FP match third-person pitch.
+        // pitch 约定为「正值 = 向下看」；相机绕 X 旋转 +pitch
+        // 实际是向上看，所以要取反。这样第一人称与第三人称 pitch 一致。
         camera.rotation.set(-state.pitch, lookYaw, roll, 'YXZ');
         updateViewmodel(dt, spd);
       } else if (cockpit) {
         hideViewmodel();
         const car = state.currentCar;
-        // Nose cam: mount the camera on the FRONT of the car (+Z is forward).
-        // Only the viewing position changes — steering/throttle still drive the
-        // car exactly as in third person, and the heading logic below is intact.
+        // 车头相机：把相机装在车头（+Z 为前方）。
+        // 只改变观看位置 — 转向 / 油门仍与第三人称完全一样，
+        // 下面的朝向逻辑也不受影响。
         const noseX = 0, noseY = 1.12, noseZ = 2.45;
         const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
         camera.position.set(
@@ -1993,9 +1993,9 @@ export async function boot() {
           noseY,
           car.position.z - noseX * sy + noseZ * cy
         );
-        // A three.js camera looks along -Z at yaw 0; state.yaw is car.yaw + PI
-        // (the same convention nav.update uses), so the camera faces FORWARD
-        // out of the nose. lookOffset only turns the head, never steers.
+        // three.js 相机在 yaw 0 时沿 -Z 看；state.yaw 是 car.yaw + PI
+        // （与 nav.update 相同约定），因此相机朝车头正前方。
+        // lookOffset 只转头，绝不控制转向。
         const bodyRoll = THREE.MathUtils.clamp(-car.steer * 0.03 - car.driftAmount * 0.012, -0.085, 0.085);
         camera.rotation.set(-state.pitch, state.yaw + state.lookOffset, bodyRoll, 'YXZ');
       } else {
@@ -2006,8 +2006,8 @@ export async function boot() {
         const side = front ? -1 : 1;
         const dist = state.mode === 'driving' ? 9.0 : 5.6;
         state.distance = THREE.MathUtils.damp(state.distance, dist, 6, dt);
-        // Chase-cam: a fixed, fairly flat elevation so the road ahead stays visible
-        // (using the mouse-look pitch here made the camera stare down at the car).
+        // 追尾相机：固定且较平缓的仰角，让前方道路保持可见
+        // （在这里用鼠标俯仰会让相机死盯着车看）。
         const pitch = state.mode === 'driving' ? 0.17 : state.pitch;
         const camY = state.mode === 'driving' ? 2.0 : 1.5;
 
@@ -2015,7 +2015,7 @@ export async function boot() {
         const cz = focusPos.z + side * Math.cos(state.yaw) * Math.cos(pitch) * state.distance;
         const cy = focusPos.y + camY + Math.sin(pitch) * state.distance;
 
-        // camera collision against buildings: shorten distance
+        // 相机与建筑碰撞：缩短距离
         const camTarget = new THREE.Vector3(cx, cy, cz);
         const from = new THREE.Vector3(focusPos.x, focusPos.y + camY, focusPos.z);
         const dirC = camTarget.clone().sub(from);
@@ -2031,8 +2031,8 @@ export async function boot() {
           if (inside) { shorten = Math.max(1.6, d - 0.5); break; }
         }
         const camFinal = from.clone().addScaledVector(dirC, shorten);
-        // While driving, stay above the car roof (2.3 m) so a clipped wall camera can
-        // never end up inside the vehicle; while on foot only keep a 0.8 m floor.
+        // 驾车时保持在车顶上方（2.3 米），这样被墙截断的相机
+        // 也绝不会落到车里；步行时只保留 0.8 米最低高度。
         const floorY = state.mode === 'driving' ? 2.7 : 0.8;
         camFinal.y = Math.max(camFinal.y, floorY);
         if (state.mode === 'driving') {
@@ -2049,12 +2049,12 @@ export async function boot() {
         const lookAt = state.mode === 'driving'
           ? new THREE.Vector3(focusPos.x, focusPos.y + 1.4, focusPos.z)
           : new THREE.Vector3(focusPos.x, focusPos.y + 1.55, focusPos.z);
-        // slight look-ahead in the camera direction
+        // 沿相机方向略微前瞻
         if (state.mode === 'foot') lookAt.y += Math.sin(state.pitch) * -2.2;
         camera.lookAt(lookAt);
       }
 
-      // prompt
+      // 提示
       if (state.mode === 'flying') {
         const p = state.currentCar;
         const controls = p.isHelicopter
@@ -2106,7 +2106,7 @@ export async function boot() {
         }
       }
 
-      // Navigation: keep the top bar, the road beacon and the minimap in sync.
+      // 导航：保持顶栏、道路光标和小地图同步。
       if (nav.active) {
         const ng = nav.update(navPos(), state.yaw);
         if (ng) {
@@ -2117,8 +2117,8 @@ export async function boot() {
           navBar.classList.toggle('arrived', ng.arrived);
           navBar.classList.toggle('turn-left', ng.turn === 'left');
           navBar.classList.toggle('turn-right', ng.turn === 'right');
-          // Windshield-style head-up display: same guidance, bigger and higher
-          // so it stays readable from the driver's seat.
+          // 挡风玻璃式平视显示：同一套指引，更大更高
+          // 以便驾驶座里也能看清。
           navHud.classList.toggle('show', state.hudNav);
           if (state.hudNav) {
             navHudArrowEl.textContent = ng.icon;
@@ -2134,8 +2134,8 @@ export async function boot() {
             navMarker.visible = true;
             navRing.rotation.z += dt * 0.9;
             navBeam.material.opacity = 0.13 + 0.06 * Math.sin(performance.now() * 0.004);
-            // Paint the upcoming road segment; hidden in flight where the
-            // route is far below the aircraft.
+            // 绘制前方路段；飞行时隐藏，因为
+            // 路线远在飞机下方。
             if (state.mode === 'flying') groundRoute.hide();
             else groundRoute.update(navPos(), nav.route);
           } else {
@@ -2147,13 +2147,13 @@ export async function boot() {
 
       updateHUD(dt);
 
-      // Clear one-shot input flags only AFTER every system above had a chance to
-      // read them; otherwise a tap (jump, enter/exit) is erased before it is seen.
+      // 只有在上面所有系统都读过之后才清除一次性输入标记；
+      // 否则点击（跳跃、上下车）还没被看到就消失了。
       input.beginFrame();
     }
 
-    // Refresh the light budget and shadow map on a coarse timer rather than
-    // every frame; both are expensive and neither needs 60 Hz updates.
+    // 光源预算和阴影图按较粗的定时刷新，而不是
+    // 每帧更新；两者都很贵，也不需要 60 Hz。
     lightCullT -= rawDt;
     if (lightCullT <= 0) { cullPointLights(); lightCullT = 0.2; }
     if (!lowSpec && renderer.shadowMap.enabled) {
@@ -2161,14 +2161,14 @@ export async function boot() {
       if (shadowRefreshT <= 0) { renderer.shadowMap.needsUpdate = true; shadowRefreshT = 0.2; }
     }
 
-    // Software renderer: rendering the 3x city every rAF is prohibitively slow,
-    // which starves the game logic in automated tests. Skip most render frames;
-    // the canvas keeps the last drawn image, so screenshots still work. Real GPUs
-    // (non-lowSpec) always render every frame.
+    // 软件渲染器下每帧渲染 3 倍大城慢得无法接受，
+    // 会让自动化测试里的游戏逻辑饿死。跳过大部分渲染帧；
+    // 画布保留最后一帧，截图仍然可用。真实 GPU
+    // （非 lowSpec）始终每帧渲染。
     if (!lowSpec || (frameCount++ % 12) === 0) renderer.render(scene, camera);
   }
 
-  // resize
+  // 尺寸变化
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -2180,7 +2180,7 @@ export async function boot() {
   applyQuality(qualityLevel);
   loop();
 
-  // small debug hook for automated testing
+  // 供自动化测试使用的小型调试钩子
   window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
@@ -2195,7 +2195,7 @@ export async function boot() {
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }
 
-// mark instanced window materials so the sky code can find them
+// 标记实例化窗户材质，方便天空代码找到它们
 function makeWindowsGlow(city) {
   city.group.traverse((o) => {
     if (o.isInstancedMesh && o.material && o.material.emissive && o.geometry.type === 'PlaneGeometry') {

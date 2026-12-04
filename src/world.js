@@ -1,11 +1,11 @@
-// World extensions: a giant mountain beyond the first airport, and a second
-// city + airfield behind it. Everything is plain geometry (no external assets).
-// All landmark coordinates live in WORLD so tests can reason about them.
+// 世界扩展：第一座机场之外的巨山，以及山后的第二座
+// 城市和机场。全部用基础几何体绘制（无外部素材）。
+// 所有地标坐标都放在 WORLD 中，测试可以据此推理。
 import * as THREE from 'three';
 import { BUILDING_HEIGHT_SCALE } from './city.js';
 
 export const WORLD = {
-  // Main city is 27x27 blocks: total 2342, half 1171.
+  // 主城为 27×27 街区：总宽 2342，半宽 1171。
   mainHalf: 1171,
   airfield1Z: -1245,          // layout.start - 74
   mountain: { x: 0, z: -1750, halfW: 660, halfD: 210, height: 280 },
@@ -14,7 +14,7 @@ export const WORLD = {
   worldLimit: 3800,
 };
 
-// Deterministic RNG so the satellite city is stable across reloads.
+// 确定性随机数，让卫星城在多次加载后保持一致。
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -26,9 +26,9 @@ function rng(seed) {
   };
 }
 
-// ---------------------------------------------------------------- giant mountain
-// A single conical massif with layered vertex colours (grass -> rock -> snow).
-// Ground traffic is blocked by a rectangular footprint collider; aircraft fly over.
+// ---------------------------------------------------------------- 巨山
+// 一整座锥形山体，顶点颜色分层（草地 -> 岩石 -> 积雪）。
+// 地面交通被矩形占地碰撞体挡住；飞机可以从上方飞过。
 export function createMountain(scene) {
   const M = WORLD.mountain;
   const group = new THREE.Group();
@@ -40,11 +40,11 @@ export function createMountain(scene) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = [];
-  const cLow = new THREE.Color(0x2f4436);   // grass / forest base
-  const cMid = new THREE.Color(0x585652);   // rock
-  const cHigh = new THREE.Color(0xdfe7ee);  // snow cap
+  const cLow = new THREE.Color(0x2f4436);   // 草地 / 森林基座
+  const cMid = new THREE.Color(0x585652);   // 岩石
+  const cHigh = new THREE.Color(0xdfe7ee);  // 雪顶
   const tmp = new THREE.Color();
-  // deterministic ridged noise
+  // 确定性的脊状噪声
   const R = rng(881231);
   const bumps = Array.from({ length: 26 }, () => ({ x: R() * 2 - 1, z: R() * 2 - 1, a: 0.5 + R() * 0.5, s: 0.12 + R() * 0.3 }));
 
@@ -54,7 +54,7 @@ export function createMountain(scene) {
     const r = Math.min(1, Math.hypot(u, v));
     let h = 0;
     if (r < 1) {
-      // smooth bell profile, slightly pointed peak
+      // 平滑的钟形轮廓，峰顶略尖
       h = Math.pow(1 - r, 1.45);
       let ridge = 0;
       for (const b of bumps) {
@@ -79,8 +79,8 @@ export function createMountain(scene) {
   mesh.name = 'mountain-surface';
   group.add(mesh);
 
-  // Footprint collider: blocks cars/pedestrians at the base (they go around the
-  // flanks), but is below cruise altitude so planes clear it easily.
+  // 占地碰撞体：在山脚挡住汽车 / 行人（他们从两侧绕过），
+  // 但低于巡航高度，飞机很容易越过。
   const baseCollider = {
     x0: M.x - M.halfW * 0.82, x1: M.x + M.halfW * 0.82,
     z0: M.z - M.halfD * 0.82, z1: M.z + M.halfD * 0.82,
@@ -90,9 +90,9 @@ export function createMountain(scene) {
   return { group, mesh, collider: baseCollider, ...M };
 }
 
-// ---------------------------------------------------------------- satellite city
-// A smaller (11x11 block) city behind the mountain, with its own road grid,
-// buildings and world colliders. Uses instanced meshes to keep draw calls low.
+// ---------------------------------------------------------------- 卫星城
+// 山后一座较小的城市（11×11 街区），有自己的道路网、
+// 建筑与世界碰撞体。使用实例化网格保持绘制调用低。
 export function createSatelliteCity(scene) {
   const C = WORLD.city2;
   const R = rng(20261129);
@@ -112,7 +112,7 @@ export function createSatelliteCity(scene) {
   const parkRects = [];
   const PARK = new Set(['2,3', '7,6', '4,8']);
 
-  // ground slab for the satellite city
+  // 卫星城的地面板
   const slab = new THREE.Mesh(
     new THREE.PlaneGeometry(total + 40, total + 40),
     new THREE.MeshStandardMaterial({ color: 0x222832, roughness: 1 })
@@ -122,7 +122,7 @@ export function createSatelliteCity(scene) {
   slab.receiveShadow = true;
   group.add(slab);
 
-  // road dashes (instanced)
+  // 道路虚线（实例化）
   const dashLines = [];
   for (const l of roadLines) {
     for (let t = start + 6; t < start + total - 6; t += 12) {
@@ -142,7 +142,7 @@ export function createSatelliteCity(scene) {
     group.add(im);
   }
 
-  // buildings grouped by colour into a few instanced meshes
+  // 建筑按颜色分组到少数实例化网格中
   const colourBuckets = new Map();
   const palette = [0x4b5568, 0x5b6477, 0x3f4859, 0x6a5f57, 0x455a63];
   for (let i = 0; i < C.blocks; i++) {
@@ -159,7 +159,7 @@ export function createSatelliteCity(scene) {
         const w = Math.min(14 + R() * 10, cx0 + C.block - 3 - x);
         if (w < 7) break;
         const d = 12 + R() * 14;
-        // Satellite-city buildings follow the same 65% height boost as the main city.
+        // 卫星城建筑与主城一样采用 65% 的高度提升。
         const h = (10 + R() * 46) * BUILDING_HEIGHT_SCALE;
         const wx = x + w / 2, wz = cz0 + C.block / 2;
         const ci = Math.floor(R() * palette.length);

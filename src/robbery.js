@@ -1,12 +1,12 @@
-// Robbery system: hold up pedestrians, named townsfolk, shop registers and
-// parked cars. Pure logic — three.js objects are passed in through `ctx` so the
-// module stays easy to unit-test and never creates its own scene objects.
+// 抢劫系统：抢劫行人、有名的市民、商店收银台和
+// 停放的车辆。纯逻辑模块 — three.js 对象通过 `ctx` 传入，
+// 便于单元测试，也不会自行创建场景对象。
 //
-// Targets:
-//   'shop'  — a convenience-store cash register (big score, heavy heat)
-//   'npc'   — a named townsperson (medium score, they flee in fear)
-//   'ped'   — a generic pedestrian (small score, they run away)
-//   'car'   — carjack a parked car directly (no cash, but a hot vehicle)
+// 目标类型：
+//   'shop'  — 便利店收银台（收益高，通缉重）
+//   'npc'   — 有名的市民（收益中等，会惊慌逃跑）
+//   'ped'   — 普通行人（收益少，会跑开）
+//   'car'   — 直接劫停放的车辆（没有现金，但得到赃车）
 
 export const ROBBERY = {
   shop: { label: '便利店收银台', cash: [320, 720], wanted: 1.5, timer: 42 },
@@ -15,15 +15,15 @@ export const ROBBERY = {
   car:  { label: '车辆',         cash: [0, 0],     wanted: 0.8, timer: 32 },
 };
 
-// Distance (metres) within which each target can be robbed.
+// 各类目标可被抢劫的距离（米）。
 const REACH = { shop: 3.6, npc: 4.5, ped: 4.5, car: 4.2 };
 
 function dist2D(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-// Car doors are on the left (local -1.55, +0.1). Recompute in world space
-// without importing three.js.
+// 车门在左侧（局部 -1.55, +0.1）。不导入 three.js，
+// 直接换算到世界坐标。
 function doorPos(car) {
   const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
   const lx = -1.55, lz = 0.1;
@@ -32,19 +32,19 @@ function doorPos(car) {
 
 export class RobberySystem {
   constructor() {
-    // Runtime stats — also mirrored to window.__ROBBERIES__ by main.js.
+    // 运行时统计 — main.js 也会镜像到 window.__ROBBERIES__。
     this.count = 0;
     this.totalCash = 0;
     this.log = [];
   }
 
-  // Find the best robbable target near the player.
+  // 找玩家附近最合适的可抢目标。
   // ctx = { pos, interior, npcMgr, traffic, cars, state }
   findTarget(ctx) {
     const { pos, interior, npcMgr, traffic, cars, state } = ctx;
     const candidates = [];
 
-    // Shop register: only while inside a shop, standing near the till.
+    // 商店收银台：必须在店内并站在收银机旁。
     if (interior && interior.spec && interior.spec.kind === 'shop' &&
         interior.register && !interior.register.robbed && interior.register.position) {
       const d = dist2D(pos, interior.register.position);
@@ -53,7 +53,7 @@ export class RobberySystem {
       }
     }
 
-    // Named NPCs (they carry more cash but it is a bigger crime).
+    // 有名的 NPC（现金更多，但罪过更大）。
     if (npcMgr && npcMgr.list) {
       for (const npc of npcMgr.list) {
         if (!npc.alive || npc.robbed) continue;
@@ -64,7 +64,7 @@ export class RobberySystem {
       }
     }
 
-    // Generic pedestrians.
+    // 普通行人。
     if (traffic && traffic.peds) {
       for (const ped of traffic.peds) {
         if (!ped.alive || ped.robbed) continue;
@@ -75,7 +75,7 @@ export class RobberySystem {
       }
     }
 
-    // Parked cars — skip police, planes and the car the player is already in.
+    // 停放的车辆 — 排除警车、飞机和玩家已乘坐的车。
     if (cars) {
       for (const car of cars) {
         if (car.isPolice || car.isPlane || car === (state && state.currentCar)) continue;
@@ -91,8 +91,8 @@ export class RobberySystem {
     return candidates[0];
   }
 
-  // Execute a robbery against a target returned by findTarget().
-  // Returns { ok, type, amount, wanted, timer, reaction, label }.
+  // 对 findTarget() 返回的目标执行抢劫。
+  // 返回 { ok, type, amount, wanted, timer, reaction, label }。
   execute(target) {
     if (!target) return { ok: false };
     const cfg = ROBBERY[target.type];
@@ -111,8 +111,8 @@ export class RobberySystem {
       const npc = target.entity;
       if (npc.robbed || !npc.alive) return { ok: false };
       amount = this._roll(cfg.cash);
-      // rob() marks the target and starts the panic — do not pre-set `robbed`,
-      // or its guard will bail out before the flee state is applied.
+      // rob() 会标记目标并启动逃跑 — 不要提前设置 `robbed`，
+      // 否则守卫判断会提前返回，逃跑状态就没了。
       reaction = typeof npc.rob === 'function' ? npc.rob(amount) : (npc.robbed = true, 'flee');
     } else if (target.type === 'ped') {
       const ped = target.entity;
@@ -120,7 +120,7 @@ export class RobberySystem {
       amount = this._roll(cfg.cash);
       reaction = typeof ped.rob === 'function' ? ped.rob(amount) : (ped.robbed = true, 'flee');
     } else if (target.type === 'car') {
-      // Carjacking pays nothing directly — the reward is the getaway vehicle.
+      // 劫车本身没钱 — 奖励是逃跑用的车。
       amount = 0;
       reaction = 'carjack';
     }

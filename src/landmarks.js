@@ -1,22 +1,22 @@
-// 888-metre landmarks you can walk into and ride up — 20 floors each.
-// Shaped like an interior (spec / group / solids / door / outside / inside /
-// contains) so the existing enter/exit, collision-swap and navigation systems
-// work unchanged. Extra fields (isLandmark / floors / floorY / spotAt) drive a
-// floor-select lift that can reach any of the 20 levels.
+// 888 米地标，可走进并乘电梯上升 — 每座 20 层。
+// 结构与室内空间一致（spec / group / solids / door / outside / inside /
+// contains），因此现有的进出、碰撞切换与导航系统无需改动。
+// 额外字段（isLandmark / floors / floorY / spotAt）驱动
+// 电梯面板，可直达任意 20 层。
 import * as THREE from 'three';
 
 export const LANDMARK_HEIGHT = 888;
 export const LANDMARK_FLOORS = 20;
 export const LANDMARK_NAMES = ['中心大厦', '中心大厦2', '中心大厦3'];
 
-const LOBBY_H = 7.2;          // ground-floor lobby ceiling height
-const T = 0.55;               // wall thickness
+const LOBBY_H = 7.2;          // 一层大堂的天花板高度
+const T = 0.55;               // 墙厚
 const DOOR_W = 3.2;
 const DOOR_H = 4.0;
-const RAIL_H = 0.8; // low guardrail: keeps players on the deck without blocking the view
+const RAIL_H = 0.8; // 低矮护栏：防止玩家坠落但不遮挡视野
 
-// Every level of a 20-storey landmark has its own programme and colour scheme.
-// The names are also shown in the lift panel so players know what awaits them.
+// 20 层地标的每一层都有不同用途和配色。
+// 名称也会显示在电梯面板里，让玩家知道各层有什么。
 export const FLOOR_THEMES = [
   { name: '大堂',       kind: 'lobby',       main: 0x5d7388, accent: 0x7ef0ff },
   { name: '咖啡厅',     kind: 'cafe',        main: 0x8a5c3c, accent: 0xffcf7a },
@@ -41,12 +41,12 @@ export const FLOOR_THEMES = [
   { name: '顶层观景台', kind: 'observation', main: 0x41627f, accent: 0x7ef0ff },
 ];
 
-// Index 0 is the street-level lobby; floors 1..20 use entries 1..20.
+// 索引 0 是临街大堂；1..20 层对应条目 1..20。
 export const themeForFloor = (n) => FLOOR_THEMES[Math.max(1, Math.min(FLOOR_THEMES.length - 1, n))];
 
-// All furniture for a whole tower is drawn in two instanced meshes (solid +
-// glowing parts). That keeps 20 individually decorated floors cheap even on a
-// phone: no extra draw call per prop, and one shared unit-box geometry.
+// 整座塔的家具用两个 InstancedMesh 绘制（实体 +
+// 发光部分）。即使 20 层各自布置，在手机上也很便宜：
+// 每件陈设不增加绘制调用，且共用一个单位盒体几何体。
 export class FloorDecorator {
   constructor(group) {
     this.group = group;
@@ -85,15 +85,15 @@ export class FloorDecorator {
   }
 }
 
-// Populate one floor with a themed interior. `decorator` batches the visuals,
-// `addSolid` registers the few large pieces that should stop the player.
+// 为某一层布置主题室内。`decorator` 批量绘制视觉元素，
+// `addSolid` 注册少数需要阻挡玩家的大件。
 export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSolid, theme }) {
   const t = theme || themeForFloor(n);
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const halfW = Math.max(3, (x1 - x0) / 2 - 2.4);
   const halfD = Math.max(3, (z1 - z0) / 2 - 2.4);
   const at = (u, v) => ({ x: cx + u * halfW, z: cz + v * halfD });
-  // Keep the lift exit and the teleport spot clear on every level.
+  // 每一层都要保持电梯出口和传送落点畅通。
   const clear = (x, z, pad = 2.4) =>
     Math.hypot(x - elevator.x, z - elevator.z) > pad &&
     Math.hypot(x - cx, z - (cz + 1.6)) > pad;
@@ -106,8 +106,8 @@ export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSo
     decorator.glowBox(w, 0.08, d, x, y + 0.07, z, color);
   };
 
-  // A per-floor ceiling light frame and a low divider give each level a room,
-  // not just an empty slab inside the tower.
+  // 每层都有天花板灯架和矮隔断，让每一层像一个房间，
+  // 而不是塔内空荡荡的一块板。
   glow(x1 - x0 - 3.2, 0.5, cx, z0 + 1.9, t.accent);
   glow(x1 - x0 - 3.2, 0.5, cx, z1 - 1.9, t.accent);
   glow(0.5, z1 - z0 - 3.2, x0 + 1.9, cz, t.accent);
@@ -159,7 +159,7 @@ export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSo
         put(2.4, 0.06, 1.4, x, z, t.accent, false);
         for (const s of [-1, 1]) put(0.9, 1.0, 0.9, x + s * 3.0, z, t.main, false);
       });
-      // wall of live screens for the trading floor
+      // 交易大厅里由实时屏幕组成的墙
       if (t.kind === 'trading') {
         for (let i = -2; i <= 2; i++) decorator.glowBox(3.2, 2.1, 0.1, cx + i * 4.0, y + 3.4, z0 + 1.4, t.accent);
       }
@@ -211,7 +211,7 @@ export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSo
       break;
     }
     case 'observation': {
-      // top deck stays open: just a few viewing telescopes and the lit parapet
+      // 顶层保持开阔：只放几台观景望远镜和发光女儿墙
       for (const s of [-1, 1]) {
         put(0.9, 1.3, 0.9, cx + s * halfW * 0.62, cz - 2, t.main);
         put(0.6, 0.5, 1.6, cx, cz + s * halfD * 0.62, t.accent, false);
@@ -224,7 +224,7 @@ export function decorateFloor({ n, y, x0, x1, z0, z1, elevator, decorator, addSo
   }
 }
 
-// ------------------------------------------------------------------ materials
+// ------------------------------------------------------------------ 材质
 const _m = {};
 function mats() {
   if (_m.ready) return _m;
@@ -272,23 +272,23 @@ export function labelTexture(text, sub) {
   return tex;
 }
 
-// floor centre height: 0 = lobby street level, 20 = the 888 m top deck
+// 楼层中心高度：0 = 大堂临街层，20 = 888 米顶层
 export function floorHeight(n, total = LANDMARK_FLOORS, height = LANDMARK_HEIGHT) {
   if (n <= 0) return 0;
   if (n >= total) return height;
   return (n / total) * height;
 }
 
-// ------------------------------------------------------------------ planning
-// Pick a few blocks near the centre that do NOT clash with towers / interiors.
-// `occupied` is an array of footprints {x0,z0,x1,z1}.
+// ------------------------------------------------------------------ 选址
+// 在市中心附近挑几个不与高楼 / 室内建筑冲突的街区。
+// `occupied` 是占地数组 {x0,z0,x1,z1}。
 export function planLandmarks(layout, R, occupied = [], count = 3) {
   const overlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
   const blocks = layout.blockRects.slice().sort((a, b) =>
     Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz));
   const specs = [];
   const used = [];
-  const gap = 60; // spread the three 888 m towers across the downtown skyline
+  const gap = 60; // 把三座 888 米大厦分散布置在市中心天际线中
   for (const b of blocks) {
     if (specs.length >= count) break;
     const w = 46 + R() * 6, d = 44 + R() * 6;
@@ -308,7 +308,7 @@ export function planLandmarks(layout, R, occupied = [], count = 3) {
   return specs;
 }
 
-// ------------------------------------------------------------------ building
+// ------------------------------------------------------------------ 建造
 export function createLandmark(scene, spec) {
   const M = mats();
   const group = new THREE.Group();
@@ -341,7 +341,7 @@ export function createLandmark(scene, spec) {
     return mesh;
   };
 
-  // ---- ground-floor lobby: floor, ceiling, four walls split around the door
+  // ---- 一层大堂：地板、天花板、在门洞处断开的四面墙
   box(w, 0.18, d, M.floor, cx, 0.09, cz);
   box(w, 0.3, d, M.ceiling, cx, LOBBY_H, cz);
   box(T, LOBBY_H, d, M.wall, x0 + T / 2, LOBBY_H / 2, cz);
@@ -363,15 +363,15 @@ export function createLandmark(scene, spec) {
   }
   box(DOOR_W, LOBBY_H - DOOR_H, T, M.wallDark, doorX, DOOR_H + (LOBBY_H - DOOR_H) / 2, z1 - T / 2);
 
-  // ---- the 888 m tower mass, split into 20 storeys with glowing window bands
+  // ---- 888 米塔身，分为 20 层并带发光窗带
   const upperH = height - LOBBY_H;
   box(w, upperH, d, M.facade, cx, LOBBY_H + upperH / 2, cz);
   const storeyH = upperH / total;
-  // instanced lit / unlit windows, one grid per storey on all four faces
+  // 实例化点亮 / 未点亮的窗户，每层在四个面各布一张网格
   const winPos = [];
   for (let f = 0; f < total; f++) {
     const y = LOBBY_H + f * storeyH + storeyH * 0.5;
-    // horizontal waist belt between storeys reads clearly from the ground
+    // 层间的水平腰线，从地面看也清晰可辨
     box(w + 0.5, 0.32, d + 0.5, M.belt, cx, LOBBY_H + f * storeyH, cz);
     const faces = [
       { len: w, axis: 'x', ox: cx, oz: z1 + 0.1, rot: 0 },
@@ -408,7 +408,7 @@ export function createLandmark(scene, spec) {
     group.add(inst);
   }
 
-  // ---- crown: roof slab, lit crown ring, mechanical penthouse, spire
+  // ---- 塔冠：屋顶板、发光冠环、设备层和尖顶
   box(w + 1.4, 0.7, d + 1.4, M.roof, cx, height + 0.35, cz);
   box(w - 3, 0.5, d - 3, M.signGlow, cx, height + 0.85, cz);
   box(10, 5, 9, M.wallDark, cx, height + 3.1, cz);
@@ -420,7 +420,7 @@ export function createLandmark(scene, spec) {
   beacon.position.set(cx, height + 32, cz);
   group.add(beacon);
 
-  // ---- shopfront: lit name board + glass doors at the entrance
+  // ---- 店面：入口处的发光招牌 + 玻璃门
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(Math.min(w - 4, 22), 4),
     new THREE.MeshBasicMaterial({ map: labelTexture(spec.name, `${height} 米 · ${total} 层`), side: THREE.DoubleSide })
@@ -434,7 +434,7 @@ export function createLandmark(scene, spec) {
   box(0.22, DOOR_H, T + 0.4, M.wallDark, doorX - doorHalf, DOOR_H / 2, z1 - T / 2);
   box(0.22, DOOR_H, T + 0.4, M.wallDark, doorX + doorHalf, DOOR_H / 2, z1 - T / 2);
 
-  // ---- lobby props
+  // ---- 大堂陈设
   const innerZ0 = z0 + T + 1, innerZ1 = z1 - T - 1.4;
   const recvZ = innerZ0 + 2.4;
   box(7.5, 1.1, 1.5, M.reception, cx, 0.55, recvZ);
@@ -455,20 +455,20 @@ export function createLandmark(scene, spec) {
     box(w - 8, 0.08, 0.6, M.deckLight, cx, LOBBY_H - 0.2, innerZ0 + 4 + i * 6);
   }
 
-  // ---- elevator shaft (shared xz across all floors so the call button is easy)
+  // ---- 电梯井（所有楼层共用同一 xz，方便找到呼叫按钮）
   const elevator = new THREE.Vector3(cx, 0, innerZ0 + 1.2);
   box(3.6, 4.0, 0.16, M.metal, elevator.x, 2.0, z0 + T + 0.12);
   box(2.0, 3.4, 0.18, M.glass, elevator.x, 1.7, z0 + T + 0.22);
   box(0.35, 0.55, 0.12, M.signGlow, elevator.x + 2.2, 1.4, z0 + T + 0.16);
 
-  // ---- 19 individually decorated floors above the lobby + the top deck
+  // ---- 大堂之上 19 层各自布置 + 顶层
   const floors = [];
   const decorator = new FloorDecorator(group);
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, height);
     floors.push(n);
-    if (n === total) continue; // the top deck is drawn as the crown below
-    // slab + perimeter railing (railing is the only raised collider)
+    if (n === total) continue; // 顶层由下方的塔冠绘制
+    // 楼板 + 周边护栏（护栏是唯一抬高的碰撞体）
     box(w - 1.6, 0.35, d - 1.6, M.floor, cx, y - 0.18, cz);
     box(w - 1.6, 0.06, d - 1.6, M.deckLight, cx, y + 0.02, cz);
     const rT = 0.32;
@@ -481,7 +481,7 @@ export function createLandmark(scene, spec) {
     addSolid(x0, z1 - 0.8 - rT, x1, z1, ry0, ry1);
     addSolid(x0 + 0.8, z0, x0 + 0.8 + rT, z1, ry0, ry1);
     addSolid(x1 - 0.8 - rT, z0, x1, z1, ry0, ry1);
-    // glowing lift exit marker on this floor
+    // 该层电梯出口的发光标记
     box(2.6, 0.06, 2.6, M.signGlow, elevator.x, y + 0.05, cz);
     const theme = themeForFloor(n);
     decorateFloor({
@@ -489,7 +489,7 @@ export function createLandmark(scene, spec) {
     });
   }
 
-  // ---- top observation deck (floor 20): bright plate + perimeter railing
+  // ---- 顶层观景台（20 层）：明亮地板 + 周边护栏
   box(w - 1.4, 0.14, d - 1.4, M.floor, cx, deckY - 0.07, cz);
   const railT = 0.35;
   box(w, RAIL_H, railT, M.metal, cx, deckY + RAIL_H / 2, z0 + railT / 2);
@@ -525,8 +525,8 @@ export function createLandmark(scene, spec) {
     floorThemes: FLOOR_THEMES.slice(1, total + 1),
     decorCount,
     floorY: (n) => floorHeight(n, total, height),
-    elevator,                 // lobby position to stand at to call the lift
-    roofSpot: spotAt(total),  // same xz as the lift, on the top deck
+    elevator,                 // 站在大堂的这个位置呼叫电梯
+    roofSpot: spotAt(total),  // 与电梯相同的 xz，位于顶层
     spotAt,
     contains(p, pad = 0) {
       return p.x > x0 - pad && p.x < x1 + pad && p.z > z0 - pad && p.z < z1 + pad;

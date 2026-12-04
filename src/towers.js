@@ -1,19 +1,19 @@
-// Downtown skyscrapers you can actually walk into.
-// Each tower draws its own facade + a ground-floor lobby (with a real doorway)
-// plus a rooftop observation deck. It returns an object shaped like an interior
-// (spec / group / solids / door / outside / inside / contains) so the existing
-// enter/exit, collision-swap and navigation systems work unchanged. Extra fields
-// (elevator, deckY, isTower) drive the lift that links lobby and rooftop.
+// 真正可以走进去的市中心摩天楼。
+// 每栋楼绘制自己的立面 + 一层大堂（有真实门洞）
+// 加楼顶观景台。返回对象结构与室内空间一致
+// （spec / group / solids / door / outside / inside / contains），
+// 因此现有进出、碰撞切换和导航系统无需改动。额外字段
+// （elevator、deckY、isTower）驱动连接大堂和楼顶的电梯。
 import * as THREE from 'three';
 
 export const TOWER_NAMES = ['霓虹大厦', '天际中心', '银河塔', '中央大厦', '星光大楼'];
 
-const LOBBY_H = 6.4;          // ground-floor lobby ceiling height
-const T = 0.55;               // wall thickness
+const LOBBY_H = 6.4;          // 一层大堂的天花板高度
+const T = 0.55;               // 墙厚
 const DOOR_W = 3.0;
 const DOOR_H = 3.6;
 
-// ------------------------------------------------------------------ materials
+// ------------------------------------------------------------------ 材质
 const _m = {};
 function mats() {
   if (_m.ready) return _m;
@@ -57,16 +57,16 @@ function labelTexture(text) {
   return tex;
 }
 
-// ------------------------------------------------------------------ planning
-// Pick the 5 blocks closest to the city centre (0,0). They form a tight cluster
-// of towers that reads as a downtown skyline from anywhere in the city.
+// ------------------------------------------------------------------ 选址
+// 选离市中心 (0,0) 最近的 5 个街区。它们形成紧凑的
+// 高楼群，从城市各处看都像市中心天际线。
 export function planTowers(layout, R, count = 5) {
   const overlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
   const blocks = layout.blockRects.slice().sort((a, b) =>
     Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz));
   const specs = [];
   const used = [];
-  const gap = 60; // keep a couple of blocks of open ground between skyscrapers
+  const gap = 60; // 高楼之间保留几个街区的空地
   for (const b of blocks) {
     if (specs.length >= count) break;
     const w = 42 + R() * 6, d = 40 + R() * 6;
@@ -78,7 +78,7 @@ export function planTowers(layout, R, count = 5) {
     used.push({ x0: x0 - gap, x1: x1 + gap, z0: z0 - gap, z1: z1 + gap });
     specs.push({
       ...foot,
-      height: 92 + Math.floor(R() * 58),   // 92–150 m skyscrapers
+      height: 92 + Math.floor(R() * 58),   // 92–150 米摩天楼
       kind: 'tower', isTower: true,
       name: TOWER_NAMES[specs.length % TOWER_NAMES.length],
       doorX: cx, lobbyH: LOBBY_H,
@@ -87,7 +87,7 @@ export function planTowers(layout, R, count = 5) {
   return specs;
 }
 
-// ------------------------------------------------------------------ building
+// ------------------------------------------------------------------ 建造
 export function createTower(scene, spec) {
   const M = mats();
   const group = new THREE.Group();
@@ -101,8 +101,8 @@ export function createTower(scene, spec) {
 
   const solids = [];
   const beds = [];
-  // solids carry optional y0/h so the same list works at lobby level and on the
-  // roof: floor walls default to y=0..2.4, railings are raised to the deck.
+  // solids 可带可选 y0/h，使同一份列表在大堂层和
+  // 楼顶都可用：楼层墙默认 y=0..2.4，护栏抬到平台高度。
   const addSolid = (ax, az, bx, bz, y0, h) => {
     const s = {
       x0: Math.min(ax, bx), x1: Math.max(ax, bx),
@@ -120,7 +120,7 @@ export function createTower(scene, spec) {
     return mesh;
   };
 
-  // ---- ground-floor lobby: floor, ceiling, four walls split around the door
+  // ---- 一层大堂：地板、天花板、在门洞处断开的四面墙
   box(w, 0.18, d, M.floor, cx, 0.09, cz);
   box(w, 0.3, d, M.ceiling, cx, LOBBY_H, cz);
 
@@ -142,20 +142,20 @@ export function createTower(scene, spec) {
     box(rightW, LOBBY_H, T, M.wall, x1 - rightW / 2, LOBBY_H / 2, z1 - T / 2);
     addSolid(doorX + doorHalf, z1 - T, x1, z1);
   }
-  // lintel above the entrance
+  // 入口上方的门楣
   box(DOOR_W, LOBBY_H - DOOR_H, T, M.wallDark, doorX, DOOR_H + (LOBBY_H - DOOR_H) / 2, z1 - T / 2);
 
-  // ---- upper solid tower mass
+  // ---- 上部实体塔身
   const upperH = height - LOBBY_H;
   box(w, upperH, d, M.facade, cx, LOBBY_H + upperH / 2, cz);
-  // roof slab + mechanical penthouse + antenna
+  // 屋顶板 + 设备层 + 天线
   box(w + 1.2, 0.6, d + 1.2, M.roof, cx, height + 0.3, cz);
   box(9, 4.2, 8, M.wallDark, cx, height + 2.7, cz);
   const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 12, 8), M.metal);
   antenna.position.set(cx, height + 10, cz);
   group.add(antenna);
 
-  // ---- glowing windows on the upper facade (instanced for cheap draw calls)
+  // ---- 上部立面的发光窗户（实例化以减少绘制调用）
   const winPositions = [];
   const yStart = LOBBY_H + 2.4, yEnd = height - 2.8;
   const rows = Math.max(1, Math.floor((yEnd - yStart) / 3.6));
@@ -197,7 +197,7 @@ export function createTower(scene, spec) {
     group.add(inst);
   }
 
-  // ---- shopfront: lit name board + glass doors + a warm panel inside
+  // ---- 店面：发光招牌 + 玻璃门 + 门内暖色面板
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(Math.min(w - 4, 20), 3.2),
     new THREE.MeshBasicMaterial({ map: labelTexture(spec.name), side: THREE.DoubleSide })
@@ -208,11 +208,11 @@ export function createTower(scene, spec) {
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.4, DOOR_H - 0.3), M.signGlow);
   glow.position.set(doorX, DOOR_H / 2, z1 - T - 1.6);
   group.add(glow);
-  // door frame
+  // 门框
   box(0.22, DOOR_H, T + 0.4, M.wallDark, doorX - doorHalf, DOOR_H / 2, z1 - T / 2);
   box(0.22, DOOR_H, T + 0.4, M.wallDark, doorX + doorHalf, DOOR_H / 2, z1 - T / 2);
 
-  // ---- lobby props: reception desk, seating, plants, ceiling strips
+  // ---- 大堂陈设：前台、座椅、绿植、天花板灯带
   const innerZ0 = z0 + T + 1, innerZ1 = z1 - T - 1.4;
   const recvZ = innerZ0 + 2.2;
   box(7, 1.1, 1.4, M.reception, cx, 0.55, recvZ);
@@ -233,15 +233,15 @@ export function createTower(scene, spec) {
     box(w - 8, 0.08, 0.6, M.deckLight, cx, LOBBY_H - 0.2, innerZ0 + 4 + i * 6);
   }
 
-  // ---- elevator: a metal door with a glowing call panel, at the back of the lobby
+  // ---- 电梯：大堂后部的金属门和发光呼叫面板
   const elevator = new THREE.Vector3(cx, 0, innerZ0 + 1.2);
   box(3.4, 3.8, 0.16, M.metal, elevator.x, 1.9, z0 + T + 0.12);
   box(1.8, 3.2, 0.18, M.glass, elevator.x, 1.6, z0 + T + 0.22);
   box(0.35, 0.55, 0.12, M.signGlow, elevator.x + 2.1, 1.4, z0 + T + 0.16);
 
-  // ---- rooftop observation deck: bright deck plate + perimeter railing
-  // (railings are the only raised colliders; they stop the player walking off)
-  const railH = 0.85; // low guardrail: safe collision, unobstructed skyline view
+  // ---- 楼顶观景台：明亮平台 + 周边护栏
+  // （护栏是唯一抬高的碰撞体，防止玩家走下去）
+  const railH = 0.85; // 低矮护栏：碰撞安全，天际线视野不受遮挡
   box(w - 1.4, 0.12, d - 1.4, M.floor, cx, deckY - 0.05, cz);
   const railT = 0.35;
   box(w, railH, railT, M.metal, cx, deckY + railH / 2, z0 + railT / 2);
@@ -252,7 +252,7 @@ export function createTower(scene, spec) {
   addSolid(x0, z1 - railT, x1, z1, deckY, deckY + railH);
   addSolid(x0, z0, x0 + railT, z1, deckY, deckY + railH);
   addSolid(x1 - railT, z0, x1, z1, deckY, deckY + railH);
-  // a second glowing lift shaft marker on the roof so the exit is obvious
+  // 楼顶再加一个发光电梯井标记，让出口一目了然
   box(3.2, 0.1, 3.2, M.signGlow, elevator.x, deckY + 0.02, cz);
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.0);
@@ -266,7 +266,7 @@ export function createTower(scene, spec) {
     name: spec.name,
     deckY,
     railH,
-    elevator,                 // lobby position to stand at to ride the lift
+    elevator,                 // 乘坐电梯时站立的大堂位置
     roofSpot: new THREE.Vector3(cx, deckY, cz),
     contains(p, pad = 0) {
       return p.x > x0 - pad && p.x < x1 + pad && p.z > z0 - pad && p.z < z1 + pad;

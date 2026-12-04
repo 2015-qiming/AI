@@ -1,4 +1,4 @@
-// Traffic AI (cars follow the road grid) + pedestrians wandering sidewalks.
+// 交通 AI（车辆沿道路网格行驶）+ 在人行道游荡的行人。
 import * as THREE from 'three';
 import { Car } from './car.js';
 
@@ -9,13 +9,13 @@ export class Traffic {
     this.scene = scene;
     this.layout = layout;
     this.colliders = colliders;
-    this.cars = cars;      // shared list (player-owned cars too)
+    this.cars = cars;      // 共享列表（也包括玩家拥有的车）
     this.lines = layout.roadLines;
     this.spawnPos = spawnPos || { x: 0, z: 0 };
     this.vehicles = [];
     this.peds = [];
 
-    const lane = layout.roadW * 0.25; // lane offset
+    const lane = layout.roadW * 0.25; // 车道偏移
     for (let n = 0; n < count; n++) {
       this._spawnCar(lane, n, AI_COLORS);
     }
@@ -23,7 +23,7 @@ export class Traffic {
   }
 
   _spawnCar(lane, n, colors) {
-    // pick a road line and direction
+    // 选一条道路线和行驶方向
     const axis = Math.random() < 0.5 ? 'x' : 'z';
     const lineIdx = Math.floor(Math.random() * this.lines.length);
     const linePos = this.lines[lineIdx];
@@ -36,7 +36,7 @@ export class Traffic {
     } else {
       z = t; x = linePos + offset; yaw = dir > 0 ? 0 : Math.PI;
     }
-    // don't spawn on top of the player start
+    // 不要生成在玩家起点上
     if (Math.hypot(x, z) < 14) { x += 40; z += 30; }
     const car = new Car(this.scene, {
       x, z, yaw, color: colors[n % colors.length],
@@ -50,8 +50,8 @@ export class Traffic {
   }
 
   _spawnPeds() {
-    // Populate the sidewalks: most pedestrians hang around the player's spawn
-    // point, the rest scatter across the whole 27×27 grid.
+    // 填充人行道：大多数行人聚集在玩家出生点
+    // 附近，其余散布在整个 27×27 网格中。
     const rects = this.layout.blockRects;
     if (!rects.length) return;
     const origin = this.spawnPos;
@@ -62,7 +62,7 @@ export class Traffic {
 
     const count = 150;
     for (let i = 0; i < count; i++) {
-      const nearSpawn = i % 5 !== 0;              // ~80% around the spawn point
+      const nearSpawn = i % 5 !== 0;              // 约 80% 集中在出生点附近
       const pool = nearSpawn && near.length ? near : (far.length ? far : near);
       const rect = pool[(i * 37 + (nearSpawn ? 0 : 11)) % pool.length];
       const pad = 2.5;
@@ -73,7 +73,7 @@ export class Traffic {
       else if (t < 0.5) p = new THREE.Vector3(x0 + Math.random() * (x1 - x0), 0, z1);
       else if (t < 0.75) p = new THREE.Vector3(x0, 0, z0 + Math.random() * (z1 - z0));
       else p = new THREE.Vector3(x1, 0, z0 + Math.random() * (z1 - z0));
-      // don't drop a pedestrian right on top of the player
+      // 不要把行人直接生成在玩家身上
       if (Math.hypot(p.x - origin.x, p.z - origin.z) < 8) {
         p.x = rect.cx; p.z = rect.cz;
       }
@@ -81,7 +81,7 @@ export class Traffic {
     }
   }
 
-  // --------------------------------------------------------------- update
+  // --------------------------------------------------------------- 更新
   update(dt, playerPos, playerCar) {
     const lane = this.layout.roadW * 0.25;
     const stopRadius = 7.5;
@@ -91,11 +91,11 @@ export class Traffic {
       const ai = car.ai;
       const fwdX = Math.sin(car.yaw), fwdZ = Math.cos(car.yaw);
 
-      // ---- waypoint following: drive along the line, turn at intersections
+      // ---- 沿路点行驶：沿直线前进，在路口转弯
       const line = ai.line;
       const lineIdx = this.lines.indexOf(line);
 
-      // density check: is a car ahead?
+      // 密度检查：前方有车吗？
       let blocked = false;
       for (const other of this.vehicles) {
         if (other === car) continue;
@@ -113,7 +113,7 @@ export class Traffic {
         if (playerCar === null && ahead > 1 && ahead < stopRadius && side < 2.4) blocked = true;
       }
 
-      // steering toward lane target
+      // 朝车道目标转向
       let tgtX, tgtZ;
       const laneCenter = line + ai.laneOffset;
       if (ai.axis === 'x') {
@@ -124,7 +124,7 @@ export class Traffic {
         tgtX = laneCenter;
       }
 
-      // look ahead: only steer at intersections a bit
+      // 前瞻：只在路口稍作转向
       const desiredYaw = Math.atan2(tgtX - car.position.x, tgtZ - car.position.z);
       let diff = normalizeAngle(desiredYaw - car.yaw);
       car.aiSteer = THREE.MathUtils.clamp(-diff * 1.6, -0.7, 0.7);
@@ -133,21 +133,21 @@ export class Traffic {
       if (blocked && speed < 0.5) car.throttle = 0;
       else car.throttle = blocked ? (speed > 4 ? -0.6 : 0) : 1;
 
-      // at intersection, maybe turn
+      // 在路口可能转弯
       const nearIntersection = this.lines.some((l) => Math.abs(car.position.x - l) < 3 || Math.abs(car.position.z - l) < 3);
       if (nearIntersection && !car._turnCooldown && Math.random() < 0.6) {
-        // decide turn based on current progress
+        // 根据当前进度决定转向
         car._turnCooldown = 12;
       }
       if (car._turnCooldown > 0) car._turnCooldown -= dt;
 
       car.update(dt, DUMMY_INPUT, 0);
 
-      // waypoint advance / turn logic: switch axis when reaching an intersection near a corner
+      // 路点推进 / 转向逻辑：靠近拐角的路口时切换轴
       this._maybeTurn(car, lane);
       this._clampToGrid(car);
 
-      // recover if far out
+      // 偏离太远时恢复
       if (Math.abs(car.position.x) > this.layout.half + 30 || Math.abs(car.position.z) > this.layout.half + 30) {
         this._respawnAI(car, lane);
       }
@@ -159,34 +159,34 @@ export class Traffic {
   _maybeTurn(car, lane) {
     const ai = car.ai;
     const pos = car.position;
-    // find nearest line intersection ahead
+    // 找前方最近的道路交点
     const fwdX = Math.sin(car.yaw), fwdZ = Math.cos(car.yaw);
     let best = null, bestD = 1e9;
     for (const l of this.lines) {
-      // intersection point when driving along axis
+      // 沿某轴行驶时的交点
       const ix = ai.axis === 'x' ? 0 : l;
       const iz = ai.axis === 'x' ? l : 0;
       const along = ai.axis === 'x' ? (l - pos.x) * ai.dir : (l - pos.z) * (ai.dir > 0 ? 1 : -1);
       if (along > 1 && along < 40 && along < bestD) { bestD = along; best = l; }
     }
     if (best === null) return;
-    // are we right at it?
+    // 是否已经正好在交点上？
     const targetCoord = ai.axis === 'x' ? pos.x : pos.z;
     const dist = Math.abs(best - targetCoord);
     if (dist > 2.2) return;
 
-    // random turn chance, avoid immediate re-turns
+    // 随机转弯概率，避免立刻再转回去
     car._sinceTurn = (car._sinceTurn || 0) + 1 / 60;
     if (car._sinceTurn < 4) return;
     if (Math.random() > 0.28) return;
-    // turn 90 deg
+    // 转 90 度
     const chooseRight = Math.random() < 0.5;
     const newAxis = ai.axis === 'x' ? 'z' : 'x';
     let newDir;
     if (ai.axis === 'x') newDir = chooseRight ? (ai.dir > 0 ? -1 : 1) : (ai.dir > 0 ? 1 : -1);
     else newDir = chooseRight ? (ai.dir > 0 ? 1 : -1) : (ai.dir > 0 ? -1 : 1);
-    // In this layout both axes have positive-going = increasing coordinate.
-    // Turning right from +x heading means -z heading, etc. Keep it simple:
+    // 在这个布局里两个轴的正向都是坐标增大。
+    // 从 +x 朝向右转意味着朝 -z，以此类推。保持简单：
     newDir = chooseRight ? (ai.dir > 0 ? 1 : -1) : (ai.dir > 0 ? -1 : 1);
     const newLine = best;
     ai.axis = newAxis;
@@ -215,7 +215,7 @@ export class Traffic {
     car.velocity.set(0, 0, 0);
   }
 
-  // keep AI cars from wandering off the grid (the nearest road line matters)
+  // 防止 AI 车开出网格（最近道路线很重要）
   _clampToGrid(car) {
     const limit = this.layout.half - 8;
     if (Math.abs(car.position.x) > limit) car.position.x = Math.sign(car.position.x) * limit;
@@ -231,7 +231,7 @@ function normalizeAngle(a) {
   return a;
 }
 
-// ------------------------------------------------------------------ pedestrian
+// ------------------------------------------------------------------ 行人
 export class Pedestrian {
   constructor(scene, colliders, start, rect) {
     this.colliders = colliders;
@@ -242,15 +242,15 @@ export class Pedestrian {
     this.yaw = Math.random() * Math.PI * 2;
     this.flee = 0;
     this.groups = [];
-    // health / knockdown — shot pedestrians fall over and stop moving
+    // 生命 / 击倒 — 被射中的行人会倒地并停止移动
     this.hp = 100;
     this.maxHp = 100;
     this.downed = false;
     this.downT = 0;
-    // robbery: carrying a little cash, can be held up once
+    // 抢劫：身上带少量现金，可被抢一次
     this.cash = 15 + Math.floor(Math.random() * 95);
     this.robbed = false;
-    // crime witnessing: stop, face the scene and hold a phone to the ear
+    // 目击犯罪：停下、面向现场、把手机举到耳边
     this.report = 0;
     this.reportFacing = 0;
     this.reportMarker = null;
@@ -305,7 +305,7 @@ export class Pedestrian {
     if (this.hp <= 0) { this.downed = true; this.downT = 0; }
   }
 
-  // Held up once: hand over the cash, then run away in panic.
+  // 被抢一次：交出现金，然后惊慌逃走。
   rob(amount = 0) {
     if (this.robbed || !this.alive) return 'flee';
     this.robbed = true;
@@ -325,7 +325,7 @@ export class Pedestrian {
 
   update(dt, playerPos) {
     if (this.downed) {
-      // stay collapsed on the ground — "卡死" until the world resets
+      // 保持倒地状态 — 「卡死」直到世界重置
       this.downT += dt;
       const t = Math.min(1, this.downT * 3.5);
       this.torso.rotation.x = -t * 1.45;
@@ -333,13 +333,13 @@ export class Pedestrian {
       this.group.position.y = -t * 0.32;
       return;
     }
-    // Witnessing a crime: stand still, turn to the scene, phone to the ear.
-    // The visible bubble is attached by ReportSystem and animated there.
+    // 目击犯罪：站定、转向现场、手机贴耳。
+    // 可见气泡由 ReportSystem 挂载并在那里做动画。
     if (this.report > 0) {
       this.yaw += normalizeAngle(this.reportFacing - this.yaw) * Math.min(1, dt * 8);
       this.legL.rotation.x = 0; this.legR.rotation.x = 0;
       this.armL.rotation.x = -0.15;
-      this.armR.rotation.x = -2.2;                 // raised hand against the ear
+      this.armR.rotation.x = -2.2;                 // 举起到耳边的手
       this.group.position.copy(this.position);
       this.group.rotation.y = this.yaw;
       return;
@@ -352,7 +352,7 @@ export class Pedestrian {
     let target = this.target;
     let spd = this.speed;
     if (this.flee > 0) {
-      // run away from player
+      // 远离玩家跑开
       const dx = this.position.x - playerPos.x, dz = this.position.z - playerPos.z;
       const l = Math.hypot(dx, dz) || 1;
       target = new THREE.Vector3(this.position.x + (dx / l) * 8, 0, this.position.z + (dz / l) * 8);

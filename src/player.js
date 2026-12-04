@@ -1,4 +1,4 @@
-// Player: character model, third-person controller, aim & shooting.
+// 玩家：角色模型、第三人称控制器、瞄准与射击。
 import * as THREE from 'three';
 
 export const PLAYER_HEIGHT = 1.8;
@@ -15,12 +15,12 @@ export class Player {
     this.input = input;
     this.colliders = colliders;
     this.onShoot = opts.onShoot || (() => {});
-    // Weapon stats come from main.js; a plain default keeps this module usable alone.
+    // 武器数据来自 main.js；保留一个简单默认值以便本模块单独使用。
     this.getWeapon = opts.getWeapon || (() => ({ damage: 34, rate: 0.11, range: 120, splash: 0 }));
     this.bullets = [];
     this.position = new THREE.Vector3(0, 0, 0);
     this.velocity = new THREE.Vector3();
-    this.yaw = 0;               // facing
+    this.yaw = 0;               // 朝向
     this.onGround = true;
     this.running = false;
     this.aiming = false;
@@ -34,7 +34,7 @@ export class Player {
     this._buildModel();
     scene.add(this.group);
 
-    this.gunHits = []; // raycast results handled by main
+    this.gunHits = []; // 射线检测结果由 main 处理
   }
 
   _buildModel() {
@@ -54,12 +54,12 @@ export class Player {
       return m;
     };
 
-    // torso pivot at hips (y=0.92)
+    // 躯干枢轴在髋部（y=0.92）
     this.torso = new THREE.Group();
     this.torso.position.y = 0.92;
     g.add(this.torso);
     part(new THREE.BoxGeometry(0.56, 0.66, 0.32), jacket, 0, 0.33, 0, this.torso);
-    // shoulders
+    // 肩膀
     part(new THREE.BoxGeometry(0.66, 0.16, 0.34), jacket, 0, 0.6, 0, this.torso);
 
     this.head = new THREE.Group();
@@ -67,10 +67,10 @@ export class Player {
     this.torso.add(this.head);
     part(new THREE.BoxGeometry(0.3, 0.34, 0.3), skin, 0, 0.16, 0, this.head);
     part(new THREE.BoxGeometry(0.32, 0.1, 0.32), hair, 0, 0.32, -0.01, this.head);
-    // simple face — dark visor-ish eyes
+    // 简单面部 — 深色类似面罩的眼睛
     part(new THREE.BoxGeometry(0.24, 0.06, 0.02), new THREE.MeshStandardMaterial({ color: 0x101010 }), 0, 0.19, 0.155, this.head);
 
-    // arms
+    // 手臂
     this.armL = new THREE.Group();
     this.armL.position.set(-0.37, 0.58, 0);
     this.torso.add(this.armL);
@@ -83,7 +83,7 @@ export class Player {
     part(new THREE.BoxGeometry(0.15, 0.52, 0.16), jacket, 0, -0.26, 0, this.armR);
     part(new THREE.BoxGeometry(0.14, 0.16, 0.15), skin, 0, -0.56, 0, this.armR);
 
-    // gun in right hand
+    // 右手持枪
     this.gun = new THREE.Group();
     this.gun.position.set(0, -0.56, 0.02);
     this.armR.add(this.gun);
@@ -93,7 +93,7 @@ export class Player {
     this.muzzle.position.set(0, 0.03, 0.3);
     this.gun.add(this.muzzle);
 
-    // legs
+    // 双腿
     this.legL = new THREE.Group();
     this.legL.position.set(-0.15, 0.92, 0);
     g.add(this.legL);
@@ -116,12 +116,12 @@ export class Player {
     this.group.visible = true;
   }
 
-  // ---------------------------------------------------------------- input dir
+  // ---------------------------------------------------------------- 输入方向
   _inputDir(camYaw) {
     const i = this.input;
     let fx = 0, fz = 0;
-    // Touch joystick: analogue magnitude, camera-relative like the keyboard.
-    // Axis Y is +1 forward, X is +1 right — same convention as W/D below.
+    // 触屏摇杆：模拟量大小，和键盘一样相对相机。
+    // Y 轴 +1 为前进，X 轴 +1 为右 — 与下面的 W/D 约定一致。
     if (Math.abs(i.axisX) > 0.01 || Math.abs(i.axisY) > 0.01) {
       fx = THREE.MathUtils.clamp(i.axisX, -1, 1);
       fz = THREE.MathUtils.clamp(i.axisY, -1, 1);
@@ -134,11 +134,11 @@ export class Player {
     if (!fx && !fz) return { x: 0, z: 0, mag: 0, fx: 0, fz: 0 };
     const len = Math.hypot(fx, fz);
     fx /= len; fz /= len;
-    // Camera-relative movement. The chase camera looks along
-    //   L = (-sin(camYaw), -cos(camYaw))   (from the orbit rig toward the player)
-    // and its right vector is R = (cos(camYaw), -sin(camYaw)).
-    // W/S must travel along L, A/D along R. Getting the sign of the fz*sin term
-    // wrong makes forward motion diverge from the view at oblique camera angles.
+    // 相对相机的移动。追尾相机沿
+    //   L = (-sin(camYaw), -cos(camYaw))   （从环绕架指向玩家）
+    // 看，其右向量为 R = (cos(camYaw), -sin(camYaw))。
+    // W/S 必须沿 L，A/D 沿 R。fz*sin 项符号弄反会导致
+    // 斜角镜头下前进方向与视线不一致。
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
     const wx = fx * cos - fz * sin;
     const wz = -fx * sin - fz * cos;
@@ -152,31 +152,31 @@ export class Player {
     const dir = this._inputDir(camYaw);
     this.running = i.isDown('ShiftLeft') || i.isDown('ShiftRight');
     this.aiming = i.mouseDown && this.onGround;
-    // In first person the mouse cursor *is* the aim, so the body always faces the
-    // camera. Otherwise aim/fire mode turns the body too only while shooting.
+    // 第一人称下鼠标光标*就是*瞄准方向，所以身体始终
+    // 朝向相机。否则只在射击时才在瞄准 / 开火模式下转身。
     this.faceCamera = firstPerson;
 
     const target = this.running ? RUN_SPEED : WALK_SPEED;
-    // horizontal damped velocity, per axis (ground accelerates fast, air keeps momentum)
+    // 水平阻尼速度，逐轴处理（地面加速快，空中保留动量）
     const kX = this.onGround ? 10 : 1.5, kZ = this.onGround ? 10 : 1.5;
     this.velocity.x += (dir.x * target - this.velocity.x) * Math.min(1, kX * dt);
     this.velocity.z += (dir.z * target - this.velocity.z) * Math.min(1, kZ * dt);
 
-    // jump — queue a tap from either source so a single frame always consumes it
+    // 跳跃 — 任一来源都排入一次点击，保证单帧一定能消费
     this.jumpQueued = this.jumpQueued || i.pressed('Space');
     if (this.onGround && this.jumpQueued) {
       this.velocity.y = JUMP_V;
       this.onGround = false;
       this.jumpQueued = false;
     }
-    // always accumulate gravity, always advance y: the old code only integrated y
-    // during the gravity branch, which silently disabled jumping
+    // 始终累加重力、始终推进 y：旧代码只在重力分支里积分 y，
+    // 结果悄悄禁用了跳跃
     this.velocity.y -= GRAVITY * dt;
 
-    // integrate + collide
+    // 积分 + 碰撞
     this._moveAxis(dt);
 
-    // face movement / aim
+    // 面向移动 / 瞄准方向
     if (firstPerson) {
       this.yaw = angleLerp(this.yaw, camYaw + Math.PI, 1 - Math.exp(-25 * dt));
     } else {
@@ -185,12 +185,12 @@ export class Player {
     }
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
-    // hide our own body while the camera is inside our head
+    // 相机进入自己头部时隐藏身体
     this.group.visible = this.alive && !firstPerson;
 
     this._animate(dt, Math.hypot(this.velocity.x, this.velocity.z), firstPerson);
 
-    // shooting — hold LMB to fire; rate/damage come from the equipped weapon
+    // 射击 — 按住左键开火；射速 / 伤害来自当前武器
     const wantFire = i.mouseDown && this.aiming;
     this.fireCooldown = Math.max(0, (this.fireCooldown || 0) - dt);
     if (wantFire && this.fireCooldown <= 0) {
@@ -213,19 +213,19 @@ export class Player {
     p.z += this.velocity.z * dt;
     hit = this._resolve();
     if (hit.z) { p.z -= Math.sign(this.velocity.z) * 0.001; this.velocity.z = 0; }
-    // Y — the floor height depends on where we are (street level or inside a room)
+    // Y — 地面高度取决于所处位置（街道或房间内）
     p.y += this.velocity.y * dt;
     const floor = this.floorY ? this.floorY(p.x, p.z) : 0;
     if (p.y <= floor) { p.y = floor; this.velocity.y = 0; this.onGround = true; }
   }
 
-  // circle-vs-AABB push out; returns which axes collided
+  // 圆 vs AABB 推出；返回发生碰撞的轴
   _resolve() {
     const hit = { x: false, z: false };
     const p = this.position, r = this.radius;
-    // Only colliders whose vertical span overlaps the player's body block movement,
-    // so a low counter inside a room stops you while the room's own walls are handled
-    // by the interior collider set.
+    // 只有竖直范围与玩家身体重叠的碰撞体才阻挡移动，
+    // 所以房间里的矮柜台能挡住你，而房间自身的墙由
+    // 室内碰撞集合处理。
     for (const c of this.colliders) {
       const top = c.h || 2.4;
       const base = c.y0 || 0;
@@ -237,7 +237,7 @@ export class Player {
       if (d2 < r * r) {
         const d = Math.sqrt(d2) || 0.0001;
         const push = (r - d);
-        if (d2 < 1e-8) continue; // center inside — ignore (rare)
+        if (d2 < 1e-8) continue; // 圆心在内部 — 忽略（罕见）
         p.x += (dx / d) * push;
         p.z += (dz / d) * push;
         if (Math.abs(dx) > Math.abs(dz)) hit.x = true; else hit.z = true;
@@ -247,8 +247,8 @@ export class Player {
   }
 
   _animate(dt, speed, firstPerson = false) {
-    // In first person the body is hidden; skip the work but keep walkPhase alive
-    // so the viewmodel bob stays in sync when we come back to third person.
+    // 第一人称下身体隐藏；跳过工作但保持 walkPhase 更新，
+    // 这样切回第三人称时武器晃动仍能同步。
     if (firstPerson) { this.walkPhase += dt * (speed > 6 ? 13 : 9) * (speed > 0.4 ? 1 : 0); return; }
     const moving = speed > 0.4 && this.onGround;
     const rate = speed > 6 ? 13 : 9;
@@ -271,7 +271,7 @@ export class Player {
       this.torso.position.y += (0.92 - this.torso.position.y) * k;
     }
 
-    // aim pose: right arm forward, left arm supports
+    // 瞄准姿势：右臂前伸，左臂托扶
     const aimK = 1 - Math.exp(-16 * dt);
     if (this.aiming) {
       this.armR.rotation.x += (-Math.PI / 2 + 0.06 - this.armR.rotation.x) * aimK;
@@ -301,17 +301,17 @@ export class Player {
   }
 
   shoot(weapon = this.getWeapon()) {
-    // Aim along the camera's view ray in both views, so the crosshair is truthful.
+    // 两种视角都沿相机视线瞄准，让准星真实可信。
     const origin = this.muzzleWorld(new THREE.Vector3());
     this.camera.getWorldDirection(_dir);
-    // In first person the muzzle sits inside the camera; firing from the weapon
-    // model would put the tracer behind the near plane, so start from eye level.
+    // 第一人称下枪口在相机内部；从武器模型发射会让曳光弹
+    // 出现在近裁剪面后面，因此从眼睛高度开始。
     if (this.firstPerson) {
       origin.copy(this.camera.position).addScaledVector(_dir, 0.35);
     }
     const targetPoint = origin.clone().addScaledVector(_dir, weapon.range || 120);
     this.onShoot(origin, targetPoint, weapon);
-    // muzzle flash
+    // 枪口火光
     this._flash = 0.06;
   }
 }

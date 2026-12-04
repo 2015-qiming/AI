@@ -1,6 +1,6 @@
-// AI NPC: named townsfolk who patrol sidewalks, greet the player up close, and
-// answer on a talk key. Distinct from the generic wandering pedestrians in
-// traffic.js (these have names, roles, dialogue lines and a visible name tag).
+// AI NPC：有名字的市民，在人行道巡逻、近距离打招呼，
+// 按交谈键还会回应。与 traffic.js 中普通游荡行人不同
+// （这些有名字、身份、台词和可见姓名牌）。
 import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
@@ -20,8 +20,8 @@ const NPC_PRESETS = [
     lines: ['这城市变化可真快啊。', '天气不错，很适合开车兜风。'] },
 ];
 
-// Extra townsfolk so the 27×27 city feels inhabited. Compact rows are expanded
-// into the same preset shape above; colours come from rotating palettes.
+// 增加市民，让 27×27 的城市显得有人气。紧凑排列会展开成
+// 上面同样的预设形状；颜色取自轮换调色板。
 const EXTRA_PEOPLE = [
   ['小林', '上班族', '赶着打卡，地铁口见。', '这片区房租又涨了。'],
   ['王阿姨', '清洁工', '这街上随手丢垃圾的人真不少。', '扫完这条街就该交班了。'],
@@ -76,7 +76,7 @@ function normalizeAngle(a) {
   return a;
 }
 
-// Name tag: a canvas-texture sprite floating above the NPC's head.
+// 姓名牌：漂浮在 NPC 头顶的画布贴图精灵。
 function makeLabelSprite(text) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
@@ -105,7 +105,7 @@ export class NPC {
     this.lines = preset.lines;
     this.lineIdx = 0;
 
-    // start on a random sidewalk edge of the block
+    // 从街区某条随机人行道边缘出发
     const pad = 2.5;
     const x0 = rect.x0 - pad, x1 = rect.x1 + pad, z0 = rect.z0 - pad, z1 = rect.z1 + pad;
     const t = Math.random();
@@ -122,16 +122,16 @@ export class NPC {
     this.state = 'patrol';   // 'patrol' | 'greet'
     this.talkRadius = 4.5;
     this.greetRadius = 7.5;
-    // health / knockdown — named NPCs can be shot and fall over too
+    // 生命 / 击倒 — 有名的 NPC 也能被射倒
     this.hp = 100;
     this.maxHp = 100;
     this.downed = false;
     this.downT = 0;
-    // robbery: carrying cash, can be held up once, panics and flees
+    // 抢劫：携带现金，可被劫一次，之后惊慌逃跑
     this.cash = preset.cash ?? (80 + Math.floor(Math.random() * 160));
     this.robbed = false;
     this.flee = 0;
-    // crime witnessing: stop, face the scene and hold a phone to the ear
+    // 目击犯罪：停下、面向现场、把手机举到耳边
     this.report = 0;
     this.reportFacing = 0;
     this.reportMarker = null;
@@ -164,7 +164,7 @@ export class NPC {
     g.add(this.torso);
     m(new THREE.BoxGeometry(0.46, 0.6, 0.26), shirt, 0, 0.3, 0, this.torso);
     this.head = m(new THREE.BoxGeometry(0.26, 0.3, 0.26), skin, 0, 0.76, 0, this.torso);
-    // hat brim + crown, so NPCs stand out from plain pedestrians
+    // 帽檐 + 帽冠，让 NPC 区别于普通行人
     m(new THREE.BoxGeometry(0.34, 0.06, 0.34), hatMat, 0, 0.92, 0, this.torso);
     m(new THREE.BoxGeometry(0.24, 0.12, 0.24), hatMat, 0, 1.0, 0, this.torso);
 
@@ -192,7 +192,7 @@ export class NPC {
     return new THREE.Vector3(r.x1, 0, r.z0 + Math.random() * (r.z1 - r.z0));
   }
 
-  // Cycle through dialogue lines; returns the line just spoken.
+  // 循环播放台词；返回刚说出的那句。
   talk() {
     const line = this.lines[this.lineIdx % this.lines.length];
     this.lineIdx++;
@@ -211,14 +211,14 @@ export class NPC {
     }
   }
 
-  // Held up once: hand over the cash, then panic and run from the player.
+  // 被劫一次：交出现金，然后惊慌地逃离玩家。
   rob(amount = 0) {
     if (this.robbed || !this.alive) return 'flee';
     this.robbed = true;
     this.cash = Math.max(0, this.cash - amount);
     this.flee = 5.5;
     this.state = 'patrol';
-    if (this.lineIdx < this.lines.length) this.lineIdx = this.lines.length; // stop greeting
+    if (this.lineIdx < this.lines.length) this.lineIdx = this.lines.length; // 停止打招呼
     return 'flee';
   }
 
@@ -231,7 +231,7 @@ export class NPC {
       this.group.position.y = -t * 0.32;
       return;
     }
-    // Witnessing a crime: stand still, turn to the scene, phone to the ear.
+    // 目击犯罪：站定、转向现场、手机贴耳。
     if (this.report > 0) {
       this.yaw += normalizeAngle(this.reportFacing - this.yaw) * Math.min(1, dt * 8);
       this.legL.rotation.x = 0; this.legR.rotation.x = 0;
@@ -242,7 +242,7 @@ export class NPC {
       this.group.rotation.y = this.yaw;
       return;
     }
-    // Panicked after a robbery: sprint away from the player.
+    // 被抢后惊慌：快步逃离玩家。
     if (this.flee > 0) {
       this.flee = Math.max(0, this.flee - dt);
       const dx = this.position.x - playerPos.x, dz = this.position.z - playerPos.z;
@@ -266,7 +266,7 @@ export class NPC {
     else if (this.state === 'greet' && distPlayer > this.greetRadius) this.state = 'patrol';
 
     if (this.state === 'greet') {
-      // stop, turn to face the player, idle breathing
+      // 停下、转身面向玩家、待机呼吸
       const dx = playerPos.x - this.position.x, dz = playerPos.z - this.position.z;
       const desired = Math.atan2(dx, dz);
       this.yaw += normalizeAngle(desired - this.yaw) * Math.min(1, dt * 6);
@@ -314,9 +314,9 @@ export class NPCManager {
     const rects = this.layout.blockRects;
     if (!rects.length) return;
     const origin = playerPos || { x: 0, z: 0 };
-    // Closest blocks to the player's spawn first. Most townsfolk live on these
-    // doorsteps so the starting street feels alive; the remainder still dot the
-    // wider city so the far districts aren't ghost towns.
+    // 先选离玩家出生点最近的街区。大多数市民就在这些
+    // 门口，让出生街道充满生气；其余仍散布在
+    // 更大的城市里，避免远处城区像鬼城。
     const byDistance = rects.slice().sort((a, b) =>
       Math.hypot(a.cx - origin.x, a.cz - origin.z) - Math.hypot(b.cx - origin.x, b.cz - origin.z));
     const near = byDistance.slice(0, Math.min(byDistance.length, 10));
@@ -324,12 +324,12 @@ export class NPCManager {
 
     const count = Math.min(NPC_PRESETS.length, rects.length);
     for (let k = 0; k < count; k++) {
-      const nearSpawn = k % 5 !== 0;             // ~80% around the spawn point
+      const nearSpawn = k % 5 !== 0;             // 约 80% 集中在出生点附近
       const pool = nearSpawn && near.length ? near : (far.length ? far : near);
       const rect = pool[(k * 7 + (nearSpawn ? 0 : 3)) % pool.length];
       const preset = NPC_PRESETS[k % NPC_PRESETS.length];
       const npc = new NPC(this.scene, rect, preset);
-      // keep the player's exact starting spot clear, but stay in the same block
+      // 空出玩家精确的起点，但仍留在同一街区
       if (Math.hypot(npc.position.x - origin.x, npc.position.z - origin.z) < 12) {
         const side = Math.random() < 0.5 ? -1 : 1;
         npc.position.x = rect.cx + side * this.layout.blockSize * 0.4;
