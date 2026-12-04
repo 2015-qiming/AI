@@ -8,6 +8,7 @@ import { Traffic } from './traffic.js';
 import { NPCManager } from './npc.js';
 import { HUD } from './hud.js';
 import { PoliceSystem } from './police.js';
+import { planPoliceStation, createPoliceStation } from './policeStation.js';
 import { CopManager } from './cops.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { NetClient } from './net.js';
@@ -147,6 +148,12 @@ export async function boot() {
   await frame();
   const layout = computeLayout();
   const R = mulberry32(20261128);
+  // Player spawn is defined once here so the police station can be placed at a
+  // sensible patrol distance from the player's starting street.
+  const spawnPoint = {
+    x: layout.roadLines[4] + layout.roadW * 0.25,
+    z: layout.roadLines[4] - 12,
+  };
   // Pick enterable building footprints first so the city leaves those lots free.
   const interiorSpecs = planInteriors(layout, R, 6);
   // Downtown skyscrapers first; drop any ordinary interior that collides later.
@@ -169,16 +176,24 @@ export async function boot() {
   const pearlSpecs = planOrientalPearl(layout, R, zones, 1);
   zones.push(...pearlSpecs.map((s) => spreadZone(s)));
   const burjSpecs = planBurjKhalifa(layout, R, zones, 1);
+  // Police HQ: a clear block within patrol range of the spawn. It is drawn as
+  // a real building with a garage apron and reserves that lot in the city.
+  const policeStationSpec = planPoliceStation(layout, spawnPoint, [
+    ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
+    ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+  ]);
   const bigBuildings = [
     ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
   ];
-  const keptInteriors = interiorSpecs.filter((s) => !bigBuildings.some((t) => towerOverlap(s, t)));
-  const allFootprints = [...keptInteriors, ...bigBuildings];
+  const keptInteriors = interiorSpecs.filter((s) =>
+    !bigBuildings.some((t) => towerOverlap(s, t)) && !towerOverlap(s, policeStationSpec.reserve));
+  const allFootprints = [...keptInteriors, ...bigBuildings, policeStationSpec.reserve];
   const city = createCity(scene, layout, R, {
     interiors: allFootprints,
     onProgress: (p) => setProgress(0.25 + p * 0.55, '搭建建筑…'),
   });
   const colliders = city.colliders;
+  const policeStation = createPoliceStation(scene, policeStationSpec, colliders);
 
   // A real runway north of the city. Linked back to the street grid by a taxiway.
   const airfield = createAirfield(scene, layout);
@@ -266,7 +281,7 @@ export async function boot() {
   const hud = new HUD(layout);
   // Navigation index + road graph covering both cities, both airfields and the
   // mountain bypass. Built once from the finished world layout.
-  const nav = new Navigation({ layout, city2, airfields, WORLD, interiors });
+  const nav = new Navigation({ layout, city2, airfields, WORLD, interiors, policeStation });
   // A floating beacon marks the next turn in the 3D view (the minimap draws the
   // full dashed route). Cheap geometry, hidden whenever navigation is inactive.
   const navMarker = new THREE.Group();
@@ -295,12 +310,13 @@ export async function boot() {
   hud.landmarks = [
     { x: WORLD.city2.cx, z: WORLD.city2.cz, label: '山后城', color: '#ffd27d' },
     { x: WORLD.mountain.x, z: WORLD.mountain.z, label: '巨山', color: '#b0b8c4' },
+    { x: policeStation.cx, z: policeStation.cz, label: '警察局', color: '#6cc4ff' },
   ];
   const cars = [];
   const planes = [];
 
   // player starts in the middle of a street, in the right-hand lane (heading +Z)
-  const startX = layout.roadLines[4] + layout.roadW * 0.25, startZ = layout.roadLines[4] - 12;
+  const startX = spawnPoint.x, startZ = spawnPoint.z;
 
   // ------------------------------------------------------------------ weapons
   // All weapons are hitscan; the rocket launcher adds an area explosion on impact.
@@ -497,6 +513,7 @@ export async function boot() {
   }
 
   police = new PoliceSystem(scene, layout, colliders, cars, {
+    station: policeStation,
     onToast: (msg, kind) => hud.toast(msg, kind),
     onRam: (nx, nz, speed) => {
       // knocked around by a police car: shove the player and cost some health
@@ -2078,7 +2095,7 @@ export async function boot() {
   loop();
 
   // small debug hook for automated testing
-  window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
+  window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,

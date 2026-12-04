@@ -22,6 +22,9 @@ export class PoliceSystem {
     // a suspect (used when the player dials 911)
     this.calloutPos = null;
     this.calloutT = 0;
+    // Police station: patrol cars leave from its garage and return there when
+    // the chase is over. Falls back to the old road-spawn if none is supplied.
+    this.station = opts.station || null;
   }
 
   get count() { return this.units.length; }
@@ -37,11 +40,33 @@ export class PoliceSystem {
     this.spawnCooldown = 0;
   }
 
+  // Dispatch point: prefer a free bay in the station garage, so units are
+  // literally driving out of police HQ toward the crime. Fall back to a road
+  // segment near the target if the station is far away / all bays are taken.
+  _spawnSpot(target) {
+    if (this.station && this.station.exits) {
+      const active = this.units.filter((u) => !u.leaving).map((u) => u.car.position);
+      const free = this.station.exits.filter((e) => {
+        if (active.some((p) => Math.hypot(p.x - e.x, p.z - e.z) < 7)) return false;
+        return !this.colliders.some((c) =>
+          e.x > c.x0 - 1.6 && e.x < c.x1 + 1.6 && e.z > c.z0 - 1.6 && e.z < c.z1 + 1.6);
+      });
+      if (free.length) {
+        // Police HQ is the base for normal dispatch around the spawn area. If
+        // the suspect is far across the map, fall back to a road near them so
+        // backup does not need to cross half the world.
+        const hqDist = Math.hypot(this.station.cx - target.x, this.station.cz - target.z);
+        if (hqDist < 700) return free[Math.floor(Math.random() * free.length)];
+      }
+    }
+    return this._roadSpot(target);
+  }
+
   // Pick a road segment a comfortable distance away so the car "arrives" from
   // off in the distance instead of popping into view on top of the player.
   // Enumerate candidates along every road lane around the player and pick one
   // at random — far more reliable than rejection sampling on a dense grid.
-  _spawnSpot(target) {
+  _roadSpot(target) {
     const lines = this.layout.roadLines;
     const lane = this.layout.roadW * 0.25;
     const candidates = [];
@@ -134,6 +159,12 @@ export class PoliceSystem {
     u.leaveT = 0;
   }
 
+  // Caught the suspect / call resolved: every unit heads back to the station
+  // instead of vanishing on the spot.
+  sendAllHome() {
+    for (const u of this.units) this._retire(u);
+  }
+
   _remove(u) {
     const idx = this.units.indexOf(u);
     if (idx >= 0) this.units.splice(idx, 1);
@@ -184,20 +215,27 @@ export class PoliceSystem {
       u.ramCd = Math.max(0, u.ramCd - dt);
       if (u.leaving) u.leaveT += dt;
 
-      const tx = goal.x, tz = goal.z;
+      // Retired units drive back to police HQ instead of vanishing on the spot.
+      // Without a station they simply head away from the suspect as before.
+      const home = this.station?.returnSpot || null;
+      const returningHome = u.leaving && home;
+      const goalPos = returningHome ? home : goal;
+      const tx = goalPos.x, tz = goalPos.z;
       const rawDx = tx - car.position.x, rawDz = tz - car.position.z;
       const dist = Math.hypot(rawDx, rawDz) || 1;
-      // when leaving, steer away and drive off
-      const dx = u.leaving ? -rawDx : rawDx;
-      const dz = u.leaving ? -rawDz : rawDz;
+      const away = u.leaving && !home;
+      const dx = away ? -rawDx : rawDx;
+      const dz = away ? -rawDz : rawDz;
       const desiredYaw = Math.atan2(dx, dz);
       const diff = normalizeAngle(desiredYaw - car.yaw);
       // car forward is (sin yaw, cos yaw); positive steer turns left (toward +X
       // when facing +Z). Steering straight toward the target means +diff here.
       car.aiSteer = THREE.MathUtils.clamp(diff * 2.2, -0.8, 0.8);
       const speed = Math.abs(car.speed);
-      car.throttle = (u.leaving || dist > 6 || speed < 10) ? 1 : 0;
-      car.brake = 0;
+      // Brake early enough to actually reach the bay instead of orbiting it.
+      const parkedAtHQ = returningHome && dist < 24;
+      car.throttle = parkedAtHQ ? 0 : ((u.leaving || dist > 6 || speed < 10) ? 1 : 0);
+      car.brake = parkedAtHQ ? 1 : 0;
       car.handbrake = false;
       car.update(dt, DUMMY_INPUT, 0);
 
@@ -216,9 +254,13 @@ export class PoliceSystem {
         this.onRam(rawDx / dist, rawDz / dist, speed);
       }
 
-      // despawn conditions
-      const tooFar = dist > 230;
-      if ((u.leaving && u.leaveT > 4) || tooFar || (u.life > 210 && !u.leaving)) {
+      // despawn conditions: active units may follow a fleeing suspect a long
+      // way; retired units are removed once they reach the station garage.
+      const tooFar = !u.leaving && dist > 900;
+      const arrivedHome = returningHome && dist < 20;
+      const leftWithoutHome = u.leaving && !home && u.leaveT > 4;
+      const homeTimeout = returningHome && u.leaveT > 8;
+      if (arrivedHome || leftWithoutHome || homeTimeout || tooFar || (u.life > 210 && !u.leaving)) {
         this._remove(u);
       }
     }

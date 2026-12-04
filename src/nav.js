@@ -9,13 +9,13 @@ const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
-  building: '⌂', junction: '◇', coord: '◎',
+  building: '⌂', junction: '◇', coord: '◎', police: '警',
 };
 const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔' };
 
 // ------------------------------------------------------------------ place index
 export function buildPlaces(ctx) {
-  const { layout, city2, airfields, WORLD, interiors = [] } = ctx;
+  const { layout, city2, airfields, WORLD, interiors = [], policeStation = null } = ctx;
   const af1 = airfields[0], af2 = airfields[1];
   const M = WORLD.mountain;
   const places = [];
@@ -29,6 +29,10 @@ export function buildPlaces(ctx) {
   add('mountain', '巨山脚下', ['巨山', '山', '大山', '雪山', 'mountain', 'jushan'], M.x, M.z + M.halfD * 0.82 + 40, 'mountain', 90);
   add('city2', '山后城', ['山后城市', '第二城市', '卫星城', '后城', 'city2', 'satellite', 'shanhousheng'], city2.cx, city2.cz, 'city', 95);
   add('airport2', '第二机场', ['第二飞机场', '后山机场', 'airport2', 'airfield2', 'a2'], af2.start.x, af2.z, 'airport', 95);
+  if (policeStation) {
+    add('police', '警察局', ['警局', '警察局', '公安局', 'police', 'police station', 'station', 'jingju'],
+      policeStation.door.x, policeStation.door.z, 'police', 80);
+  }
 
   // Enterable buildings: route to the door, not the middle of the walls.
   interiors.forEach((it, i) => {
