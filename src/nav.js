@@ -11,7 +11,7 @@ const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
   building: '⌂', junction: '◇', coord: '◎',
 };
-const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦' };
+const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦' };
 
 // ------------------------------------------------------------------ place index
 export function buildPlaces(ctx) {
@@ -35,10 +35,13 @@ export function buildPlaces(ctx) {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
     if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
-    if (it.spec.kind === 'tower') {
+    if (it.spec.kind === 'tower' || it.spec.kind === 'landmark') {
       const nm = it.name || it.spec.name;
       names.push(nm, '高楼', '摩天楼', '观景台', '大厦', 'tower', nm.toLowerCase());
-      add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 14);
+      if (it.spec.kind === 'landmark') {
+        names.push('中心大厦', '888', '888米', '20层', '高楼大厦', 'landmark', 'zhongxin');
+      }
+      add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 16);
     } else {
       add(`interior-${i}`, `${kind} ${i + 1}`, names, it.door.x, it.door.z, 'building', 12);
     }

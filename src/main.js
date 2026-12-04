@@ -15,6 +15,7 @@ import { Aircraft, createAirfield } from './aircraft.js';
 import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
 import { planTowers, createTower } from './towers.js';
+import { planLandmarks, createLandmark } from './landmarks.js';
 import { WORLD, createMountain, createSatelliteCity } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
@@ -148,8 +149,11 @@ export async function boot() {
   // ordinary interior whose footprint would collide with a tower.
   const towerSpecs = planTowers(layout, R, 5);
   const towerOverlap = (a, s) => a.x0 < s.x1 && a.x1 > s.x0 && a.z0 < s.z1 && a.z1 > s.z0;
-  const keptInteriors = interiorSpecs.filter((s) => !towerSpecs.some((t) => towerOverlap(s, t)));
-  const allFootprints = [...keptInteriors, ...towerSpecs];
+  // 888 m landmarks occupy their own downtown blocks (clear of the towers).
+  const landmarkSpecs = planLandmarks(layout, R, towerSpecs, 3);
+  const bigBuildings = [...towerSpecs, ...landmarkSpecs];
+  const keptInteriors = interiorSpecs.filter((s) => !bigBuildings.some((t) => towerOverlap(s, t)));
+  const allFootprints = [...keptInteriors, ...bigBuildings];
   const city = createCity(scene, layout, R, {
     interiors: allFootprints,
     onProgress: (p) => setProgress(0.25 + p * 0.55, '搭建建筑…'),
@@ -185,8 +189,13 @@ export async function boot() {
   const interiors = [
     ...keptInteriors.map((spec) => createInterior(scene, spec)),
     ...towerSpecs.map((spec) => createTower(scene, spec)),
+    ...landmarkSpecs.map((spec) => createLandmark(scene, spec)),
   ];
-  const towers = interiors.filter((it) => it.isTower);
+  // Landmarks also carry isTower for the shared lift/prompt logic, but the
+  // classic `towers` list must stay the 5 downtown skyscrapers.
+  const lifts = interiors.filter((it) => it.isTower);
+  const towers = lifts.filter((it) => !it.isLandmark);
+  const landmarks = interiors.filter((it) => it.isLandmark);
   // standing-inside test for the player, used for the door prompt and to swap the
   // active collision set
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -208,7 +217,7 @@ export async function boot() {
   // nearest lift call button / roof exit inside a tower, within `range`
   const nearElevator = (p, range = 3.2) => {
     let best = null, bestD = range;
-    for (const it of towers) {
+    for (const it of lifts) {
       const onDeck = state.floorY > 0.5;
       const spot = onDeck ? it.roofSpot : it.elevator;
       const d = Math.hypot(p.x - spot.x, p.z - spot.z);
@@ -309,7 +318,7 @@ export async function boot() {
       state.interior = null;
       player.colliders = colliders;
       // left the tower footprint while up on the deck: drop back to street level
-      if (state.floorY > 0.5) state.floorY = 0;
+      if (state.floorY > 0.5) { state.floorY = 0; state.floorIndex = 0; }
     }
   }
 
@@ -358,7 +367,8 @@ export async function boot() {
     viewMode: 'third',     // 'third' | 'first' — also used inside cars/planes
     lookOffset: 0,         // head turn while driving in first person
     interior: null,        // currently entered interior, or null when outside
-    floorY: 0,             // >0 while standing on a tower's observation deck
+    floorY: 0,             // >0 while standing on a tower's / landmark's observation deck
+    floorIndex: 0,         // selected landmark floor (0 = lobby, 1..20 = levels)
     currentCar: null,
     yaw: Math.PI,          // camera orbit yaw (start looking down +Z? -> toward road)
     pitch: 0.28,
@@ -412,6 +422,7 @@ export async function boot() {
     cops.clear();
     reports.clear();
     state.floorY = 0;
+    state.floorIndex = 0;
     state.interior = null;
     player.colliders = colliders;
     hud.toast(`${reason} · 已送回起点${taken > 0 ? ` · 赃款 $${taken} 被没收` : ''}`, 'bad', 3200);
@@ -437,6 +448,7 @@ export async function boot() {
       state.wanted = 0;
       state.wantedTimer = 0;
       state.floorY = 0;
+      state.floorIndex = 0;
       // wake up standing beside the bed, next morning
       player.position.set(bed.position.x, player.floorY ? player.floorY(bed.position.x, bed.position.z) : 0, bed.position.z);
       player.velocity.set(0, 0, 0);
@@ -931,13 +943,91 @@ export async function boot() {
     p.classList.toggle('show', !!html);
   }
 
+  // ------------------------------------------------------------------ landmark floor selector
+  // 888 m landmarks can stop at any of their 20 floors. The panel mirrors the
+  // navigation search UI; picking a floor teleports the player to that level's
+  // observation platform while `state.floorY` tracks the standing height.
+  const floorPanel = el('floorPanel');
+  const floorTitle = el('floorTitle');
+  const floorGrid = el('floorGrid');
+  let floorBuilding = null;
+  let floorOpen = false;
+  state.floorOpen = false;
+
+  function renderFloorGrid() {
+    if (!floorBuilding) return;
+    floorTitle.textContent = `${floorBuilding.name} · 电梯`;
+    floorGrid.innerHTML = '';
+    const levels = [{ n: 0, label: 'G', sub: '大堂' }];
+    for (let n = 1; n <= floorBuilding.totalFloors; n++) {
+      levels.push({ n, label: `${n}F`, sub: `${Math.round(floorBuilding.floorY(n))} m` });
+    }
+    for (const lv of levels) {
+      const b = document.createElement('button');
+      b.className = 'floor-btn' + (state.floorIndex === lv.n ? ' cur' : '');
+      const fl = document.createElement('span');
+      fl.className = 'fl'; fl.textContent = lv.label;
+      const fh = document.createElement('span');
+      fh.className = 'fh'; fh.textContent = lv.sub;
+      b.append(fl, fh);
+      b.addEventListener('click', () => goToFloor(lv.n));
+      floorGrid.appendChild(b);
+    }
+  }
+
+  function goToFloor(n) {
+    if (!floorBuilding) return;
+    const lm = floorBuilding;
+    const y = n <= 0 ? 0 : lm.floorY(n);
+    state.floorY = y;
+    state.floorIndex = n;
+    const spot = n <= 0
+      ? new THREE.Vector3(lm.elevator.x, 0.12, lm.elevator.z + 1.2)
+      : lm.spotAt(n);
+    player.position.copy(spot);
+    player.velocity.set(0, 0, 0);
+    state.interior = lm;
+    player.colliders = lm.solids;
+    closeFloorPanel();
+    hud.toast(n <= 0 ? `回到 ${lm.name} 大堂`
+      : `抵达 ${lm.name} ${n}F · ${Math.round(y)} 米`, 'gold', 2200);
+  }
+
+  function openFloorPanel(lm) {
+    if (!lm || !lm.isLandmark) return;
+    floorBuilding = lm;
+    floorOpen = true;
+    state.floorOpen = true;
+    renderFloorGrid();
+    floorPanel.classList.add('show');
+    input.down.clear();
+    if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  function closeFloorPanel(relock = true) {
+    if (!floorOpen) return;
+    floorOpen = false;
+    state.floorOpen = false;
+    floorPanel.classList.remove('show');
+    floorBuilding = null;
+    input.down.clear();
+    if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const req = renderer.domElement.requestPointerLock();
+        if (req && typeof req.catch === 'function') req.catch(() => {});
+      } catch (_) { /* ignore */ }
+    }
+  }
+  state.openFloorPanel = openFloorPanel;
+  state.closeFloorPanel = closeFloorPanel;
+  state.goToFloor = goToFloor;
+
   // ------------------------------------------------------------------ enter/exit
   // Ride a downtown tower's lift between the ground-floor lobby and the roof
-  // observation deck. Teleport is deliberate: the tower is one footprint, so a
-  // vertical shaft would need a full floor-indexed collision system. `state.floorY`
-  // remembers which level the player is on (0 = lobby, deckY = rooftop).
+  // observation deck. The 888 m landmarks instead open the floor selector.
   function rideElevator(tower) {
     if (!tower || !tower.isTower) return;
+    if (tower.isLandmark) { openFloorPanel(tower); return; }
     if (state.floorY > 0.5) {
       // going down to the lobby
       state.floorY = 0;
@@ -1131,6 +1221,19 @@ export async function boot() {
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
   window.addEventListener('keydown', (e) => {
+    // Landmark floor selector: number keys jump to a floor, Esc closes.
+    if (state.floorOpen) {
+      e.stopPropagation();
+      if (e.code === 'Escape') { e.preventDefault(); closeFloorPanel(); return; }
+      const digit = /^Digit([0-9])$/.exec(e.code) || /^Numpad([0-9])$/.exec(e.code);
+      if (digit) {
+        e.preventDefault();
+        const d = Number(digit[1]);
+        goToFloor(d === 0 ? 10 : d); // 0 = 10th floor
+        return;
+      }
+      return;
+    }
     // While a text field has focus, typing must not drive the character.
     if (state.chatOpen || state.navOpen) return;
     if (e.code === 'KeyN') { openNav(); return; }
@@ -1836,9 +1939,13 @@ export async function boot() {
         const lift = nearElevator(player.position, 3.2);
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
         if (lift && state.interior && state.interior.isTower) {
-          setPrompt(state.floorY > 0.5
-            ? `<kbd>E</kbd> 乘电梯下楼 · ${state.interior.name}`
-            : `<kbd>E</kbd> 乘电梯上观景台 · ${state.interior.name}`);
+          if (state.interior.isLandmark) {
+            setPrompt(`<kbd>E</kbd> 选择楼层（1–20F）· ${state.interior.name}${state.floorY > 0.5 ? ` · 当前 ${state.floorIndex}F` : ''}`);
+          } else {
+            setPrompt(state.floorY > 0.5
+              ? `<kbd>E</kbd> 乘电梯下楼 · ${state.interior.name}`
+              : `<kbd>E</kbd> 乘电梯上观景台 · ${state.interior.name}`);
+          }
         } else if (nb && state.floorY <= 0.5) {
           setPrompt(`<kbd>E</kbd> 睡觉 · 恢复生命并跳到早晨`);
         } else if (state.floorY > 0.5) {
@@ -1935,6 +2042,7 @@ export async function boot() {
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
+    landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }
@@ -1959,7 +2067,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));
