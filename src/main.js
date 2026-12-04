@@ -50,11 +50,15 @@ export async function boot() {
   const gpuName = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
   const isSoftware = /swiftshader|llvmpipe|software/i.test(gpuName);
   const lowSpec = isSoftware || /[?&]low=1/.test(location.search);
-  renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, 2));
+  // 2x DPR on a 1440p/4K screen quadruples fragment work for very little gain.
+  // Cap at 1.5 so high-DPI laptops do not stutter when the city gets busy.
+  renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !lowSpec;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = true;
+  // The sun moves slowly; redrawing the whole-city shadow map every frame is
+  // wasted work. The loop refreshes it a few times a second instead.
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1691,6 +1695,53 @@ export async function boot() {
     }
   }
 
+  // ------------------------------------------------------- dynamic light budget
+  // Every visible PointLight is compiled into every lit material's shader. With
+  // two airports, three helicopters, police cars and the station there can be
+  // 19-25 of them, which is the main cause of sudden stutter. Keep only the
+  // nearest few enabled; the emissive lamp meshes stay visible regardless.
+  let lightCap = lowSpec ? 2 : 8;
+  let qualityLevel = lowSpec ? 2 : 0;
+  const _lightPos = new THREE.Vector3();
+  let lightCullT = 0;
+  let shadowRefreshT = 0;
+  const lightCandidates = [];
+
+  function cullPointLights() {
+    lightCandidates.length = 0;
+    scene.traverse((o) => {
+      if (!o.isPointLight) return;
+      o.getWorldPosition(_lightPos);
+      const d = _lightPos.distanceTo(camera.position);
+      const range = Math.max(12, o.distance || 30);
+      if (o.intensity <= 0.001 || d > Math.max(range * 2.5, 140)) {
+        o.visible = false;
+        return;
+      }
+      lightCandidates.push({ light: o, score: d / range });
+    });
+    lightCandidates.sort((a, b) => a.score - b.score);
+    for (let i = 0; i < lightCandidates.length; i++) {
+      lightCandidates[i].light.visible = i < lightCap;
+    }
+    state.activePointLights = Math.min(lightCap, lightCandidates.length);
+  }
+
+  // Three quality tiers: 0 full, 1 balanced, 2 fast. The loop watches measured
+  // FPS and steps down when the machine struggles, then steps back up when it
+  // recovers. Software renderers start at 2 and never try shadows.
+  function applyQuality(level) {
+    qualityLevel = THREE.MathUtils.clamp(level, 0, 2);
+    const dprCap = qualityLevel === 0 ? 1.5 : qualityLevel === 1 ? 1.25 : 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = !lowSpec && qualityLevel < 2;
+    lightCap = qualityLevel === 0 ? 8 : qualityLevel === 1 ? 5 : 2;
+    state.quality = qualityLevel;
+    state.lightCap = lightCap;
+    cullPointLights();
+  }
+
   // ------------------------------------------------------------------ main loop
   const _camTmp = new THREE.Vector3();
   const _fwdCam = new THREE.Vector3();
@@ -1738,6 +1789,10 @@ export async function boot() {
   } });
   let chunkTick = 0;
   let frameCount = 0;
+  let fpsWindowStart = performance.now();
+  let fpsWindowFrames = 0;
+  let lowFpsWindows = 0;
+  let highFpsWindows = 0;
 
   function loop() {
     requestAnimationFrame(loop);
@@ -1765,6 +1820,27 @@ export async function boot() {
     const rawDt = Math.min(clock.getDelta(), 0.1);
     state.lastDt = rawDt;
     state.fps = state.fps ? state.fps * 0.9 + (1 / Math.max(rawDt, 0.0001)) * 0.1 : 1 / Math.max(rawDt, 0.0001);
+
+    // Measure real wall-clock FPS (rawDt is capped and cannot be used here).
+    // Two slow windows step quality down; four healthy windows step it back up.
+    fpsWindowFrames++;
+    const nowMs = performance.now();
+    const windowMs = nowMs - fpsWindowStart;
+    if (windowMs >= 2000) {
+      const measured = fpsWindowFrames * 1000 / windowMs;
+      state.measuredFps = Math.round(measured);
+      if (!document.hidden && measured < 42 && qualityLevel < 2) {
+        lowFpsWindows++; highFpsWindows = 0;
+        if (lowFpsWindows >= 2) { applyQuality(qualityLevel + 1); lowFpsWindows = 0; }
+      } else if (!document.hidden && measured > 57 && qualityLevel > 0) {
+        highFpsWindows++; lowFpsWindows = 0;
+        if (highFpsWindows >= 4) { applyQuality(qualityLevel - 1); highFpsWindows = 0; }
+      } else {
+        lowFpsWindows = 0; highFpsWindows = 0;
+      }
+      fpsWindowStart = nowMs; fpsWindowFrames = 0;
+    }
+
     const paused = (state.paused && state.started) || state.navOpen;
     const dt = paused ? 0 : rawDt;
     net.update(rawDt); // network keeps running even when locally paused
@@ -2076,6 +2152,15 @@ export async function boot() {
       input.beginFrame();
     }
 
+    // Refresh the light budget and shadow map on a coarse timer rather than
+    // every frame; both are expensive and neither needs 60 Hz updates.
+    lightCullT -= rawDt;
+    if (lightCullT <= 0) { cullPointLights(); lightCullT = 0.2; }
+    if (!lowSpec && renderer.shadowMap.enabled) {
+      shadowRefreshT -= rawDt;
+      if (shadowRefreshT <= 0) { renderer.shadowMap.needsUpdate = true; shadowRefreshT = 0.2; }
+    }
+
     // Software renderer: rendering the 3x city every rAF is prohibitively slow,
     // which starves the game logic in automated tests. Skip most render frames;
     // the canvas keeps the last drawn image, so screenshots still work. Real GPUs
@@ -2092,12 +2177,14 @@ export async function boot() {
 
   makeWindowsGlow(city);
   updateSky();
+  applyQuality(qualityLevel);
   loop();
 
   // small debug hook for automated testing
   window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
+    cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
     cantonTower, cantonSpecs, cantonRadiusAt,
