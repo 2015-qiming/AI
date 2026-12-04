@@ -250,6 +250,10 @@ export class Pedestrian {
     // robbery: carrying a little cash, can be held up once
     this.cash = 15 + Math.floor(Math.random() * 95);
     this.robbed = false;
+    // crime witnessing: stop, face the scene and hold a phone to the ear
+    this.report = 0;
+    this.reportFacing = 0;
+    this.reportMarker = null;
 
     this.group = new THREE.Group();
     this._buildModel();
@@ -329,6 +333,18 @@ export class Pedestrian {
       this.group.position.y = -t * 0.32;
       return;
     }
+    // Witnessing a crime: stand still, turn to the scene, phone to the ear.
+    // The visible bubble is attached by ReportSystem and animated there.
+    if (this.report > 0) {
+      this.yaw += normalizeAngle(this.reportFacing - this.yaw) * Math.min(1, dt * 8);
+      this.legL.rotation.x = 0; this.legR.rotation.x = 0;
+      this.armL.rotation.x = -0.15;
+      this.armR.rotation.x = -2.2;                 // raised hand against the ear
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
+
     const distPlayer = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
     if (distPlayer < 6) this.flee = Math.max(this.flee, 0.8);
     this.flee = Math.max(0, this.flee - dt * 0.5);

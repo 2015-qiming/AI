@@ -18,6 +18,7 @@ import { WORLD, createMountain, createSatelliteCity } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
 import { RobberySystem } from './robbery.js';
+import { ReportSystem } from './report.js';
 
 const ROBBERY_LABEL = { shop: '收银台', npc: '路人', ped: '行人', car: '车辆' };
 
@@ -382,6 +383,7 @@ export async function boot() {
     }
     police.clear();
     cops.clear();
+    reports.clear();
     hud.toast(`${reason} · 已送回起点${taken > 0 ? ` · 赃款 $${taken} 被没收` : ''}`, 'bad', 3200);
   }
 
@@ -410,6 +412,7 @@ export async function boot() {
       state.time = 8;
       police.clear();
       cops.clear();
+      reports.clear();
       updateSky();
       hud.toast('睡了个好觉 · 早上 8:00，生命已恢复', 'good', 3000);
       window.__SLEEPS__ = (window.__SLEEPS__ || 0) + 1;
@@ -446,6 +449,33 @@ export async function boot() {
     },
     onToast: (msg, kind) => hud.toast(msg, kind),
   });
+
+  // Citizen witnesses: seeing a crime makes them pull out a phone and call the
+  // police. Once the call goes through, the wanted level rises and the police
+  // are alerted so cars/officers arrive promptly.
+  const reports = new ReportSystem(scene, {
+    onReport: (pos, severity, witness) => {
+      state.wanted = Math.min(5, state.wanted + Math.max(0.5, severity));
+      state.wantedTimer = Math.max(state.wantedTimer, 32);
+      police.setAlert();
+      hud.toast('目击者报警了！警方正在赶来', 'bad', 2400);
+    },
+    onToast: (msg, kind, ms) => hud.toast(msg, kind, ms),
+  });
+  function callPolice() {
+    if (!state.started) return false;
+    const pos = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
+      ? state.currentCar.position : player.position;
+    if (!reports.callPolice(pos)) return false;
+    // A 911 call dispatches units to the caller without making them a suspect.
+    if (state.wanted <= 0) {
+      police.callout(pos);
+      cops.callout(pos);
+      police.setAlert();
+    }
+    return true;
+  }
+  state.callPolice = callPolice;
 
   // ------------------------------------------------------------------ aircraft
   // Planes live in the shared `cars` array so they inherit shooting, minimap
@@ -587,7 +617,12 @@ export async function boot() {
       state.wantedTimer = carHit.isPolice ? 40 : 25;
       if (carHit.isPolice) hud.toast('袭击警车！', 'bad');
     }
-    if (violent) flash();
+    if (violent) {
+      flash();
+      // Nearby citizens see the shooting and dial 911.
+      reports.witness(end, weapon.splash ? 2.2 : (pedHit || npcHit ? 1.6 : 1.1),
+        [...traffic.peds, ...npcMgr.list]);
+    }
 
     // rocket launcher: area damage around the impact point
     if (weapon.splash > 0) explodeAt(end, weapon.splash, dmg);
@@ -973,6 +1008,9 @@ export async function boot() {
     state.wanted = Math.min(5, state.wanted + result.wanted);
     state.wantedTimer = Math.max(state.wantedTimer, result.timer);
     flash();
+    // Passers-by see the hold-up and report it too.
+    reports.witness(player.position, result.type === 'shop' ? 2.0 : 1.2,
+      [...traffic.peds, ...npcMgr.list]);
 
     const who = result.type === 'shop' ? '便利店' : (result.name || result.label);
     if (result.type === 'car') {
@@ -1047,6 +1085,7 @@ export async function boot() {
     if (e.code === 'KeyV') { if (state.started) toggleView(); }
     if (e.code === 'KeyG') { if (state.started) toggleHudNav(); }
     if (e.code === 'KeyR') { if (state.started) doRobbery(); }
+    if (e.code === 'KeyB') { if (state.started) callPolice(); }
     // weapon selection (works on foot)
     if (e.code === 'Digit1') selectWeapon(0);
     if (e.code === 'Digit2') selectWeapon(1);
@@ -1554,6 +1593,7 @@ export async function boot() {
       // traffic
       traffic.update(dt, player.position, state.mode === 'driving' ? state.currentCar : null);
       npcMgr.update(dt, player.position);
+      reports.update(dt);
 
       // interact: sleeping in a bed takes priority over NPC conversation
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
@@ -1827,7 +1867,7 @@ export async function boot() {
   // small debug hook for automated testing
   window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
-    robbery, doRobbery, arrestPlayer, damagePlayer,
+    robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }

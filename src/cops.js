@@ -221,13 +221,23 @@ export class CopManager {
     this.onHitPlayer = opts.onHitPlayer || (() => {});
     this.onDown = opts.onDown || (() => {});
     this.onToast = opts.onToast || (() => {});
+    // 911 callout: officers walk to a reported spot without shooting
+    this.calloutPos = null;
+    this.calloutT = 0;
   }
 
   get count() { return this.list.filter((c) => c.alive).length; }
 
+  callout(pos, duration = 26) {
+    this.calloutPos = pos.clone();
+    this.calloutT = duration;
+  }
+
   clear() {
     for (const c of this.list.slice()) this._remove(c);
     this.spawnCd = 0;
+    this.calloutPos = null;
+    this.calloutT = 0;
   }
 
   _remove(c) {
@@ -271,13 +281,18 @@ export class CopManager {
   }
 
   update(dt, targetPos, wanted) {
-    const desired = wanted > 0 ? Math.min(MAX_COPS, Math.max(1, Math.ceil(wanted))) : 0;
+    this.calloutT = Math.max(0, this.calloutT - dt);
+    const onCallout = this.calloutT > 0 && this.calloutPos;
+    const goal = onCallout && wanted <= 0 ? this.calloutPos : targetPos;
+    const desired = wanted > 0
+      ? Math.min(MAX_COPS, Math.max(1, Math.ceil(wanted)))
+      : (onCallout ? 1 : 0);
     this.spawnCd -= dt;
     if (desired > this.count && this.spawnCd <= 0) {
-      const spot = this._spawnSpot(targetPos);
+      const spot = this._spawnSpot(goal);
       if (spot) {
         this.list.push(new Cop(this.scene, new THREE.Vector3(spot.x, 0, spot.z), {
-          tx: targetPos.x, tz: targetPos.z,
+          tx: goal.x, tz: goal.z,
           colliders: this.colliders, camera: this.camera,
           onFire: this.onFire, onHitPlayer: this.onHitPlayer, onDown: this.onDown,
         }));
@@ -292,7 +307,7 @@ export class CopManager {
       for (let i = 0; i < active.length - desired; i++) active[i].leaving = true;
     }
     for (const c of this.list.slice()) {
-      if (c.update(dt, targetPos, wanted)) this._remove(c);
+      if (c.update(dt, goal, wanted)) this._remove(c);
     }
   }
 }

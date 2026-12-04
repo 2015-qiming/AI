@@ -18,9 +18,24 @@ export class PoliceSystem {
     this.onRam = opts.onRam || (() => {});
     this.spawnCooldown = 0;
     this._v = new THREE.Vector3();
+    // dispatch: send a unit to a reported location without making the caller
+    // a suspect (used when the player dials 911)
+    this.calloutPos = null;
+    this.calloutT = 0;
   }
 
   get count() { return this.units.length; }
+
+  // Send one patrol car to pos for `duration` seconds. No wanted level needed.
+  callout(pos, duration = 26) {
+    this.calloutPos = pos.clone();
+    this.calloutT = duration;
+  }
+
+  // Drop the spawn delay so backup arrives immediately after a report.
+  setAlert() {
+    this.spawnCooldown = 0;
+  }
 
   // Pick a road segment a comfortable distance away so the car "arrives" from
   // off in the distance instead of popping into view on top of the player.
@@ -130,16 +145,24 @@ export class PoliceSystem {
   clear() {
     for (const u of this.units.slice()) this._remove(u);
     this.spawnCooldown = 0;
+    this.calloutPos = null;
+    this.calloutT = 0;
   }
 
-  // targetPos = player position (or the player's car while driving)
+  // targetPos = player position (or the player's car while driving).
+  // A 911 callout overrides the target while no wanted level is active.
   update(dt, targetPos, wanted) {
-    const desired = wanted > 0 ? Math.min(MAX_UNITS, Math.max(1, Math.ceil(wanted))) : 0;
+    this.calloutT = Math.max(0, this.calloutT - dt);
+    const onCallout = this.calloutT > 0 && this.calloutPos;
+    const goal = onCallout && wanted <= 0 ? this.calloutPos : targetPos;
+    const desired = wanted > 0
+      ? Math.min(MAX_UNITS, Math.max(1, Math.ceil(wanted)))
+      : (onCallout ? 1 : 0);
     this.spawnCooldown -= dt;
 
     // spawn gradually so a high wanted level fills up over a few seconds
     if (desired > this.units.length && this.spawnCooldown <= 0) {
-      const spot = this._spawnSpot(targetPos);
+      const spot = this._spawnSpot(goal);
       if (spot) {
         const car = this._makeCar(spot);
         this.units.push({ car, life: 0, ramCd: 0, phase: Math.random() * 6, leaving: false, leaveT: 0 });
@@ -161,7 +184,7 @@ export class PoliceSystem {
       u.ramCd = Math.max(0, u.ramCd - dt);
       if (u.leaving) u.leaveT += dt;
 
-      const tx = targetPos.x, tz = targetPos.z;
+      const tx = goal.x, tz = goal.z;
       const rawDx = tx - car.position.x, rawDz = tz - car.position.z;
       const dist = Math.hypot(rawDx, rawDz) || 1;
       // when leaving, steer away and drive off
@@ -188,7 +211,7 @@ export class PoliceSystem {
       pl.light.intensity = (u.leaving ? 6 : 20);
 
       // ram the player when close and moving fast
-      if (!u.leaving && dist < 2.9 && speed > 4 && u.ramCd <= 0) {
+      if (wanted > 0 && !u.leaving && dist < 2.9 && speed > 4 && u.ramCd <= 0) {
         u.ramCd = 1.3;
         this.onRam(rawDx / dist, rawDz / dist, speed);
       }

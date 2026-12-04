@@ -131,6 +131,10 @@ export class NPC {
     this.cash = preset.cash ?? (80 + Math.floor(Math.random() * 160));
     this.robbed = false;
     this.flee = 0;
+    // crime witnessing: stop, face the scene and hold a phone to the ear
+    this.report = 0;
+    this.reportFacing = 0;
+    this.reportMarker = null;
 
     this.group = new THREE.Group();
     this._buildModel(preset);
@@ -225,6 +229,17 @@ export class NPC {
       this.torso.rotation.x = -t * 1.45;
       this.head.rotation.x = -t * 0.3;
       this.group.position.y = -t * 0.32;
+      return;
+    }
+    // Witnessing a crime: stand still, turn to the scene, phone to the ear.
+    if (this.report > 0) {
+      this.yaw += normalizeAngle(this.reportFacing - this.yaw) * Math.min(1, dt * 8);
+      this.legL.rotation.x = 0; this.legR.rotation.x = 0;
+      this.armL.rotation.x = -0.15;
+      this.armR.rotation.x = -2.2;
+      this.torso.position.y = 0.92;
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
       return;
     }
     // Panicked after a robbery: sprint away from the player.
