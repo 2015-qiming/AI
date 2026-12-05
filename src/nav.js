@@ -11,7 +11,7 @@ const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
   building: '⌂', junction: '◇', coord: '◎', police: '警',
 };
-const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号' };
+const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔' };
 
 // ------------------------------------------------------------------ 地点索引
 export function buildPlaces(ctx) {
@@ -39,7 +39,7 @@ export function buildPlaces(ctx) {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
     if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
-    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc'].includes(it.spec.kind)) {
+    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc', 'kingdomtower'].includes(it.spec.kind)) {
       const nm = it.name || it.spec.name;
       names.push(nm, '高楼', '摩天楼', '观景台', '大厦', 'tower', nm.toLowerCase());
       if (it.spec.kind === 'landmark') {
@@ -68,6 +68,9 @@ export function buildPlaces(ctx) {
       }
       if (it.spec.kind === 'onewtc') {
         names.push('世贸中心一号', '世贸中心', '新世贸', '世贸大厦', 'onewtc', 'one world trade center', 'wtc', '纽约', '541', '541米', '自由塔');
+      }
+      if (it.spec.kind === 'kingdomtower') {
+        names.push('国王塔', '吉达塔', '王国塔', '沙特塔', 'kingdom tower', 'jeddah tower', 'kingdomtower', '吉达', '沙特', '1008', '1008米', '167层', '638');
       }
       add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 16);
     } else {

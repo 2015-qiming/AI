@@ -43,6 +43,15 @@ export const WORLD_GIANT_CONFIGS = {
     colors: { wall: 0x7e93a6, facade: 0xb9d3e4, facadeAlt: 0x9fc0d8,
       metal: 0xe6eef5, glow: 0x7ef0ff, accent: 0x5ad0ff, sign: '541 m · 104 层' },
   },
+  kingdomtower: {
+    // 吉达塔（王国塔）：规划建筑高度至少 1008 米、167 层，
+    // 最高楼层/观景层约 638 米，其余为退台塔冠与天线。
+    name: '国王塔', kind: 'kingdomtower', flag: 'isKingdomTower',
+    height: 1008, bodyHeight: 638, floors: 167, footprint: 96,
+    observations: [630, 638],
+    colors: { wall: 0x8a806e, facade: 0xd6c7ab, facadeAlt: 0xbda985,
+      metal: 0xe8d9b8, glow: 0xffe2a0, accent: 0xffc96b, sign: '1008 m · 167 层 · 世界第一高楼' },
+  },
 };
 
 const _mats = {};
@@ -104,8 +113,10 @@ export function planWorldGiant(layout, R, occupied, shape, count = 1, center = {
 export function worldGiantRadiusAt(shape, y) {
   const cfg = WORLD_GIANT_CONFIGS[shape];
   const t = Math.max(0, Math.min(1, y / cfg.bodyHeight));
-  const base = shape === 'petronas' ? 21 : shape === 'onewtc' ? 34 : shape === 'taipei101' ? 26 : 24;
-  const top = shape === 'petronas' ? 9 : shape === 'onewtc' ? 17 : shape === 'taipei101' ? 12 : 5;
+  const base = shape === 'petronas' ? 21 : shape === 'onewtc' ? 34
+    : shape === 'taipei101' ? 26 : shape === 'kingdomtower' ? 30 : 24;
+  const top = shape === 'petronas' ? 9 : shape === 'onewtc' ? 17
+    : shape === 'taipei101' ? 12 : shape === 'kingdomtower' ? 8 : 5;
   return base * (1 - t) + top * t;
 }
 
@@ -256,6 +267,60 @@ function buildOneWTC(group, cx, cz, cfg, M) {
   group.add(beacon);
 }
 
+// 国王塔（吉达塔）：三片弧形扶壁围绕渐收回缩的塔身，
+// 638 米为最高楼层/观景层，其上为退台塔冠与 1008 米天线。
+function buildKingdomTower(group, cx, cz, cfg, M) {
+  const body = cfg.bodyHeight;
+  // 中央塔身：18 段逐渐收分，六边形切面呼应实际的三瓣平面。
+  const segs = 18, sh = body / segs;
+  for (let i = 0; i < segs; i++) {
+    const r0 = 28 - i * 1.22, r1 = 28 - (i + 1) * 1.22;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, sh + 0.15, 6),
+      i % 2 ? M.facade : M.facadeAlt);
+    seg.rotation.y = Math.PI / 6;
+    seg.position.set(cx, (i + 0.5) * sh, cz);
+    group.add(seg);
+  }
+  // 三片扶壁在不同高度收尾，形成吉达塔标志性的阶梯式退台。
+  const wings = [
+    { end: 250, len: 20 },
+    { end: 430, len: 16 },
+    { end: body, len: 12 },
+  ];
+  wings.forEach((w, k) => {
+    const angle = (k / 3) * TAU;
+    const ux = Math.sin(angle), uz = Math.cos(angle);
+    const steps = 4, stepH = w.end / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const r = 28 - t * (w.end / body) * 20;
+      const fin = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, stepH + 0.2, w.len * (1 - t * 0.45)),
+        i % 2 ? M.metal : M.facadeAlt);
+      fin.rotation.y = angle;
+      fin.position.set(cx + ux * (r - 3), (i + 0.5) * stepH, cz + uz * (r - 3));
+      group.add(fin);
+    }
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(4, 0.5, w.len * 0.6), M.glow);
+    cap.rotation.y = angle;
+    cap.position.set(cx + ux * (28 - 20 * (w.end / body) - 3), w.end + 0.3,
+      cz + uz * (28 - 20 * (w.end / body) - 3));
+    group.add(cap);
+  });
+  // 630 米天空露台与 638 米最高观景层。
+  ring(group, cx, cz, 630, 9.5, M.glow, 0.55, 48);
+  ring(group, cx, cz, body, 8, M.accent, 0.6, 48);
+  signBoard(group, cx, cz, 600, 22, '国王塔', '1008 m · 167 层', M);
+  // 顶部退台塔冠 + 天线：从最高楼层延伸到规划建筑高度。
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 8, 60, 6), M.glass);
+  crown.position.set(cx, body + 30, cz);
+  group.add(crown);
+  spire(group, cx, cz, body + 60, cfg.height, 4.5, 0.28, M.metal);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+}
+
 function buildExterior(group, spec, cfg, M) {
   const cx = (spec.x0 + spec.x1) / 2, cz = (spec.z0 + spec.z1) / 2;
   switch (spec.shape) {
@@ -263,6 +328,7 @@ function buildExterior(group, spec, cfg, M) {
     case 'taipei101': buildTaipei101(group, cx, cz, cfg, M); break;
     case 'petronas': buildPetronas(group, cx, cz, cfg, M); break;
     case 'onewtc': buildOneWTC(group, cx, cz, cfg, M); break;
+    case 'kingdomtower': buildKingdomTower(group, cx, cz, cfg, M); break;
   }
 }
 
@@ -279,6 +345,8 @@ function flushSlabs(group, slabs, edges) {
     const dummy = new THREE.Object3D(), color = new THREE.Color();
     items.forEach((b, i) => {
       dummy.position.set(b.x, b.y, b.z);
+      // 几何体是单位立方体，必须按每项宽/高/深缩放，否则楼板只有 1 米宽。
+      dummy.scale.set(b.bw ?? 1, b.bh ?? 1, b.bd ?? 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       mesh.setColorAt(i, color.setHex(b.color));

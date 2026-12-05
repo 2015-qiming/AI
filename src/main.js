@@ -25,6 +25,7 @@ import { planTokyoSkytree, createTokyoSkytree, skytreeRadiusAt } from './tokyosk
 import { planTaipei101, createTaipei101, taipeiRadiusAt } from './taipei101.js';
 import { planPetronas, createPetronas, petronasRadiusAt } from './petronas.js';
 import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
+import { planKingdomTower, createKingdomTower, kingdomTowerRadiusAt } from './kingdomtower.js';
 import { WORLD, createMountain, createSatelliteCity, satelliteBlockRects } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
@@ -199,9 +200,12 @@ export async function boot() {
   const satelliteCenter = { x: WORLD.city2.cx, z: WORLD.city2.cz };
   const petronasSpecs = planPetronas(satelliteLayout, R, [], 1, satelliteCenter);
   const wtcSpecs = planOneWTC(satelliteLayout, R, petronasSpecs.map((s) => spreadZone(s, 24)), 1, satelliteCenter);
+  // 国王塔（吉达塔）同样落在山后城，与另外两座海外高楼错开街区。
+  const satelliteOccupied = [...petronasSpecs, ...wtcSpecs].map((s) => spreadZone(s, 24));
+  const kingdomSpecs = planKingdomTower(satelliteLayout, R, satelliteOccupied, 1, satelliteCenter);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
-  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs];
+  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs];
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
     ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
@@ -233,7 +237,7 @@ export async function boot() {
   setProgress(0.66, '建造山后城市…');
   await frame();
   // 山后城给两座迁来的地标留出空地，避免普通建筑穿过塔楼大堂。
-  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs]);
+  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs]);
   for (const c of city2.colliders) colliders.push(c);
   const city2Lights = city2.lights || [];
 
@@ -263,6 +267,7 @@ export async function boot() {
     ...taipeiSpecs.map((spec) => createTaipei101(scene, spec)),
     ...petronasSpecs.map((spec) => createPetronas(scene, spec)),
     ...wtcSpecs.map((spec) => createOneWTC(scene, spec)),
+    ...kingdomSpecs.map((spec) => createKingdomTower(scene, spec)),
   ];
   // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
   // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
@@ -277,6 +282,7 @@ export async function boot() {
   const taipei101 = interiors.find((it) => it.isTaipei101) || null;
   const petronas = interiors.find((it) => it.isPetronas) || null;
   const oneWTC = interiors.find((it) => it.isOneWTC) || null;
+  const kingdomTower = interiors.find((it) => it.isKingdomTower) || null;
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -2458,6 +2464,7 @@ export async function boot() {
     taipei101, taipeiSpecs, taipeiRadiusAt,
     petronas, petronasSpecs, petronasRadiusAt,
     oneWTC, wtcSpecs, wtcRadiusAt,
+    kingdomTower, kingdomSpecs, kingdomTowerRadiusAt,
     giantSpecs,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
@@ -2483,7 +2490,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));
