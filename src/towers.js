@@ -78,7 +78,7 @@ export function planTowers(layout, R, count = 5) {
     used.push({ x0: x0 - gap, x1: x1 + gap, z0: z0 - gap, z1: z1 + gap });
     specs.push({
       ...foot,
-      height: 92 + Math.floor(R() * 58),   // 92–150 米摩天楼
+      height: 192 + Math.floor(R() * 158),   // 92–150 米摩天楼
       kind: 'tower', isTower: true,
       name: TOWER_NAMES[specs.length % TOWER_NAMES.length],
       doorX: cx, lobbyH: LOBBY_H,

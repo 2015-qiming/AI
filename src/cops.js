@@ -41,6 +41,9 @@ export class Cop {
     this.onHitPlayer = opts.onHitPlayer || (() => {});
     this.onDown = opts.onDown || (() => {});
     this.camera = opts.camera || null;
+    // 当前射击目标是否为玩家。追捕 NPC 嫌疑人（路人抢玩家）时为 false，
+    // 此时命中只画曳光弹，不调用 onHitPlayer，避免误伤受害玩家。
+    this.targetIsPlayer = opts.targetIsPlayer !== false;
 
     this.group = new THREE.Group();
     this.group.position.copy(this.position);
@@ -142,7 +145,8 @@ export class Cop {
       : from.clone().add(new THREE.Vector3(dx / dist, 0, dz / dist).multiplyScalar(dist * (0.75 + Math.random() * 0.5)))
         .add(new THREE.Vector3((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 5));
     this.onFire(from, end);
-    if (hit) this.onHitPlayer(this.bulletDamage, dx / dist, dz / dist);
+    // 只有追捕目标就是玩家时才扣玩家生命；追捕 NPC 嫌疑人时不误伤玩家。
+    if (hit && this.targetIsPlayer) this.onHitPlayer(this.bulletDamage, dx / dist, dz / dist);
   }
 
   // 该警员是否应从场景中移除时返回 true。
@@ -280,7 +284,8 @@ export class CopManager {
     return candidates[0] || null;
   }
 
-  update(dt, targetPos, wanted) {
+  update(dt, targetPos, wanted, targetIsPlayer = true) {
+    this.targetIsPlayer = targetIsPlayer !== false;
     this.calloutT = Math.max(0, this.calloutT - dt);
     const onCallout = this.calloutT > 0 && this.calloutPos;
     const goal = onCallout && wanted <= 0 ? this.calloutPos : targetPos;
@@ -295,6 +300,7 @@ export class CopManager {
           tx: goal.x, tz: goal.z,
           colliders: this.colliders, camera: this.camera,
           onFire: this.onFire, onHitPlayer: this.onHitPlayer, onDown: this.onDown,
+          targetIsPlayer: this.targetIsPlayer,
         }));
         this.spawnCd = 1.6;
         this.onToast(desired >= 3 ? '武装警察赶到了！' : '警察正在靠近', 'bad');
@@ -307,6 +313,7 @@ export class CopManager {
       for (let i = 0; i < active.length - desired; i++) active[i].leaving = true;
     }
     for (const c of this.list.slice()) {
+      c.targetIsPlayer = this.targetIsPlayer;
       if (c.update(dt, goal, wanted)) this._remove(c);
     }
   }

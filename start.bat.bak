@@ -1,0 +1,6 @@
+@echo off
+REM NEON DISTRICT — 本地启动器
+cd /d "%~dp0"
+node serve.mjs 8099
+start "" http://127.0.0.1:8099/
+node serve.mjs 8099

@@ -40,6 +40,8 @@ export class TouchControls {
         <button class="tc-btn" data-tap="vehicle">上车</button>
         <button class="tc-btn" data-tap="view">视角</button>
         <button class="tc-btn tc-rob" data-tap="rob">抢劫</button>
+        <button class="tc-btn tc-kidnap" data-tap="kidnap">绑架</button>
+        <button class="tc-btn tc-silence" data-tap="silence">灭口</button>
         <button class="tc-btn" data-tap="report">报警</button>
         <button class="tc-btn" data-tap="interact">交互/E</button>
         <button class="tc-btn" data-tap="weapon">换枪</button>
@@ -177,6 +179,8 @@ export class TouchControls {
         else if (tap === 'interact') this.input.tap('KeyE');
         else if (tap === 'weapon' && this.state.cycleWeapon) this.state.cycleWeapon();
         else if (tap === 'rob' && this.state.rob) this.state.rob();
+        else if (tap === 'kidnap' && this.state.kidnap) this.state.kidnap();
+        else if (tap === 'silence' && this.state.silence) this.state.silence();
         else if (tap === 'report' && this.state.callPolice) this.state.callPolice();
         else if (tap === 'vehicle' && this.state.toggleVehicle) this.state.toggleVehicle();
         else if (tap === 'view' && this.state.toggleView) this.state.toggleView();

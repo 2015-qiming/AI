@@ -7,8 +7,8 @@ import {
 } from './landmarks.js';
 
 export const CANTON_HEIGHT = 600;
-export const CANTON_BODY_HEIGHT = 454;
-export const CANTON_FLOORS = 20;
+export const CANTON_BODY_HEIGHT = 1654;
+export const CANTON_FLOORS = 112;
 export const CANTON_NAME = '广州塔';
 
 const LOBBY_H = 7.2;

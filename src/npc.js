@@ -97,9 +97,10 @@ function makeLabelSprite(text) {
 }
 
 export class NPC {
-  constructor(scene, rect, preset) {
+  constructor(scene, rect, preset, id = null) {
     this.scene = scene;
     this.rect = rect;
+    this.id = id || `npc-${Math.random().toString(36).slice(2, 9)}`;
     this.name = preset.name;
     this.role = preset.role;
     this.lines = preset.lines;
@@ -135,6 +136,14 @@ export class NPC {
     this.report = 0;
     this.reportFacing = 0;
     this.reportMarker = null;
+    // AI 意图：由服务端智谱模型定期给出（rob / patrol）
+    this.aiMood = '平静';
+    this.aiIntent = 'patrol';
+    // 抢劫玩家：接近 → 抢夺 → 逃跑。
+    this.mugging = 0;          // 剩余抢劫动作时间
+    this.mugCooldown = 4 + Math.random() * 6;
+    this.wanted = 0;           // AI 犯罪后的通缉度（被警方追捕）
+    this.arrested = false;     // 已被警方带走
 
     this.group = new THREE.Group();
     this._buildModel(preset);
@@ -242,6 +251,32 @@ export class NPC {
       this.group.rotation.y = this.yaw;
       return;
     }
+    // AI 抢劫玩家：贴近、伸手、抢走现金后立刻逃跑。
+    if (this.mugging > 0) {
+      this.mugging = Math.max(0, this.mugging - dt);
+      const dx = playerPos.x - this.position.x, dz = playerPos.z - this.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      if (d > 1.9) {
+        // 冲向玩家
+        const nx = dx / d, nz = dz / d;
+        this.position.x += nx * this.speed * 2.6 * dt;
+        this.position.z += nz * this.speed * 2.6 * dt;
+        this.yaw += normalizeAngle(Math.atan2(nx, nz) - this.yaw) * Math.min(1, dt * 8);
+        this.phase += dt * 16;
+        const s = Math.sin(this.phase);
+        this.legL.rotation.x = s * 0.8; this.legR.rotation.x = -s * 0.8;
+        this.armL.rotation.x = -s * 0.7; this.armR.rotation.x = s * 0.7;
+      } else {
+        // 已经贴身：伸手抢夺
+        this.yaw += normalizeAngle(Math.atan2(dx, dz) - this.yaw) * Math.min(1, dt * 10);
+        this.armR.rotation.x = -1.6;
+        this.armL.rotation.x = -0.4;
+        this.legL.rotation.x = 0; this.legR.rotation.x = 0;
+      }
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
     // 被抢后惊慌：快步逃离玩家。
     if (this.flee > 0) {
       this.flee = Math.max(0, this.flee - dt);
@@ -262,6 +297,24 @@ export class NPC {
       return;
     }
     const distPlayer = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+    this.mugCooldown = Math.max(0, this.mugCooldown - dt);
+    // AI 决策为「抢劫 / 绑架」时：追向玩家；贴近后由主循环触发对应行为。
+    const crimeIntent = this.aiIntent === 'rob' || this.aiIntent === 'kidnap';
+    if (crimeIntent && this.mugCooldown <= 0 && distPlayer < 34 && distPlayer > 2.1) {
+      const dx = playerPos.x - this.position.x, dz = playerPos.z - this.position.z;
+      const d = distPlayer || 1;
+      const nx = dx / d, nz = dz / d;
+      this.position.x += nx * this.speed * 2.1 * dt;
+      this.position.z += nz * this.speed * 2.1 * dt;
+      this.yaw += normalizeAngle(Math.atan2(nx, nz) - this.yaw) * Math.min(1, dt * 8);
+      this.phase += dt * 14;
+      const s = Math.sin(this.phase);
+      this.legL.rotation.x = s * 0.75; this.legR.rotation.x = -s * 0.75;
+      this.armL.rotation.x = -s * 0.6; this.armR.rotation.x = s * 0.6;
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
     if (this.state === 'patrol' && distPlayer < this.talkRadius) this.state = 'greet';
     else if (this.state === 'greet' && distPlayer > this.greetRadius) this.state = 'patrol';
 

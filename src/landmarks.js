@@ -10,10 +10,10 @@ export const LANDMARK_FLOORS = 20;
 export const LANDMARK_NAMES = ['中心大厦', '中心大厦2', '中心大厦3'];
 
 const LOBBY_H = 7.2;          // 一层大堂的天花板高度
-const T = 0.55;               // 墙厚
+const T = 0.75;               // 墙厚
 const DOOR_W = 3.2;
 const DOOR_H = 4.0;
-const RAIL_H = 0.8; // 低矮护栏：防止玩家坠落但不遮挡视野
+const RAIL_H = 0.2; // 低矮护栏：防止玩家坠落但不遮挡视野
 
 // 20 层地标的每一层都有不同用途和配色。
 // 名称也会显示在电梯面板里，让玩家知道各层有什么。
@@ -408,16 +408,27 @@ export function createLandmark(scene, spec) {
     group.add(inst);
   }
 
-  // ---- 塔冠：屋顶板、发光冠环、设备层和尖顶
-  box(w + 1.4, 0.7, d + 1.4, M.roof, cx, height + 0.35, cz);
-  box(w - 3, 0.5, d - 3, M.signGlow, cx, height + 0.85, cz);
-  box(10, 5, 9, M.wallDark, cx, height + 3.1, cz);
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.42, 26, 8), M.metal);
-  spire.position.set(cx, height + 18, cz);
+  // ---- 塔冠：屋顶板、边缘发光环、角落设备层和中央尖顶。
+  // 观景台需要开阔视野：屋顶板顶面与地板齐平，发光环改为沿四边的
+  // 细灯带（原先铺满屋顶，会挡住玩家与相机），设备层挪到屋顶一角，
+  // 中央只留很细的尖顶，不再遮挡落脚点。
+  box(w + 1.4, 0.5, d + 1.4, M.roof, cx, height - 0.25, cz);
+  const crownT = 0.5;
+  box(w - 3, 0.12, crownT, M.signGlow, cx, height + 0.06, z0 + 1.6);
+  box(w - 3, 0.12, crownT, M.signGlow, cx, height + 0.06, z1 - 1.6);
+  box(crownT, 0.12, d - 3, M.signGlow, x0 + 1.6, height + 0.06, cz);
+  box(crownT, 0.12, d - 3, M.signGlow, x1 - 1.6, height + 0.06, cz);
+  // 设备层放在屋顶一角，远离中央落脚点（cx, cz + 1.6）
+  const utilX = x0 + 6, utilZ = z0 + 6;
+  box(9, 5, 8, M.wallDark, utilX, height + 2.5, utilZ);
+  addSolid(utilX - 4.5, utilZ - 4, utilX + 4.5, utilZ + 4, height, height + 5);
+  // 尖顶与信标也立在角落设备层上，不占观景台中央视线
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.42, 30, 8), M.metal);
+  spire.position.set(utilX, height + 18, utilZ);
   group.add(spire);
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8),
     new THREE.MeshBasicMaterial({ color: 0xff5a6e }));
-  beacon.position.set(cx, height + 32, cz);
+  beacon.position.set(utilX, height + 34, utilZ);
   group.add(beacon);
 
   // ---- 店面：入口处的发光招牌 + 玻璃门

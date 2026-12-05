@@ -13,3 +13,6 @@ Thumbs.db
 # WorkBuddy app markers
 .genie
 .workbuddy/
+
+# AI 服务商密钥（仅本地服务端读取，禁止提交）
+ai-key.json

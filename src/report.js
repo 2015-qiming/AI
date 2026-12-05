@@ -55,10 +55,16 @@ export class ReportSystem {
     this.callCooldown = 0;
     this.toastCd = 0;
     this.playerCalls = 0;
+    this.silentWitnesses = 0;   // 目击但被 AI 判定为不报警的人数
   }
 
   // 犯罪现场附近的市民举手报警。返回目击者人数。
-  witness(crimePos, severity = 1, crowd = []) {
+  // decide 可选：(entity) => boolean|null —— AI 决定此人是否报警；
+  //   返回 false 表示选择冷眼旁观（不报警），true / null 则由默认规则报警。
+  // offender 可选：犯罪主体实体。传 null（默认）表示「玩家犯罪」，
+  //   会升玩家通缉；传入 NPC 实体（路人抢玩家）则只报警、不升玩家通缉。
+  // 不传 decide 时保持旧行为（所有目击者都报警），便于单元测试。
+  witness(crimePos, severity = 1, crowd = [], decide = null, offender = null) {
     const nearby = [];
     for (const e of crowd) {
       if (!e || e.alive === false || e.downed) continue;
@@ -70,6 +76,15 @@ export class ReportSystem {
     for (const { e } of nearby) {
       if (count >= MAX_WITNESSES) break;
       if (e.report > 0) continue;               // 已经在报警
+      // AI 判断此人是否愿意报警：false = 冷漠旁观。
+      if (decide && decide(e) === false) {
+        this.silentWitnesses = (this.silentWitnesses || 0) + 1;
+        if (this.toastCd <= 0) {
+          this.toastCd = 5;
+          this.onToast('有人目击了犯罪，却选择不报警', 'warn', 2200);
+        }
+        continue;
+      }
       const dx = crimePos.x - e.position.x, dz = crimePos.z - e.position.z;
       e.report = REPORT_DELAY + Math.random() * 0.5;
       e.reportFacing = Math.atan2(dx, dz);
@@ -85,7 +100,7 @@ export class ReportSystem {
       marker.renderOrder = 40;
       e.group.add(marker);
       e.reportMarker = marker;
-      this.active.push({ entity: e, marker, t: e.report, pos: e.reportPos, severity });
+      this.active.push({ entity: e, marker, t: e.report, pos: e.reportPos, severity, offender });
       count++;
     }
     if (count > 0) this.reportCount += count;
@@ -125,9 +140,9 @@ export class ReportSystem {
         this._clear(e, a.marker);
         this.active.splice(i, 1);
         if (a.t <= 0) {
-          if (!this.batch) this.batch = { t: 0.5, severity: a.severity, pos: a.pos, entity: e };
+          if (!this.batch) this.batch = { t: 0.5, severity: a.severity, pos: a.pos, entity: e, offender: a.offender };
           else if (a.severity > this.batch.severity) {
-            this.batch.severity = a.severity; this.batch.pos = a.pos; this.batch.entity = e;
+            this.batch.severity = a.severity; this.batch.pos = a.pos; this.batch.entity = e; this.batch.offender = a.offender;
           }
         }
       }
@@ -137,7 +152,7 @@ export class ReportSystem {
       if (this.batch.t <= 0) {
         const b = this.batch;
         this.batch = null;
-        this.onReport(b.pos, b.severity, b.entity);
+        this.onReport(b.pos, b.severity, b.entity, b.offender);
       }
     }
   }

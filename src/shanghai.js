@@ -5,7 +5,7 @@ import {
   FLOOR_THEMES, themeForFloor, FloorDecorator, decorateFloor, floorHeight, labelTexture,
 } from './landmarks.js';
 
-export const SHANGHAI_HEIGHT = 1332;
+export const SHANGHAI_HEIGHT = 632;
 export const SHANGHAI_FLOORS = 20;
 export const SHANGHAI_TWIST = (Math.PI * 2) / 3; // 120°，约每真实楼层 1°
 export const SHANGHAI_OBSERVATION = 546;         // "上海之巅", 118F

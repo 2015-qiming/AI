@@ -182,7 +182,9 @@ export class PoliceSystem {
 
   // targetPos = 玩家位置（驾车时是玩家的车）。
   // 没有通缉时，911 报警会覆盖目标。
-  update(dt, targetPos, wanted) {
+  update(dt, targetPos, wanted, targetIsPlayer = true) {
+    // 追捕 NPC 嫌疑人时不撞击受害玩家（玩家常在嫌疑人旁边）。
+    this.targetIsPlayer = targetIsPlayer !== false;
     this.calloutT = Math.max(0, this.calloutT - dt);
     const onCallout = this.calloutT > 0 && this.calloutPos;
     const goal = onCallout && wanted <= 0 ? this.calloutPos : targetPos;
@@ -248,8 +250,8 @@ export class PoliceSystem {
       pl.light.color.setHex(redOn ? 0xff2040 : 0x2060ff);
       pl.light.intensity = (u.leaving ? 6 : 20);
 
-      // 近距离且高速时撞击玩家
-      if (wanted > 0 && !u.leaving && dist < 2.9 && speed > 4 && u.ramCd <= 0) {
+      // 近距离且高速时撞击目标；仅当目标是玩家时才扣血。
+      if (this.targetIsPlayer && wanted > 0 && !u.leaving && dist < 2.9 && speed > 4 && u.ramCd <= 0) {
         u.ramCd = 1.3;
         this.onRam(rawDx / dist, rawDz / dist, speed);
       }

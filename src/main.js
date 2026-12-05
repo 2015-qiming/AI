@@ -21,11 +21,17 @@ import { planCantonTower, createCantonTower, cantonRadiusAt } from './cantontowe
 import { planShanghaiTower, createShanghaiTower, shanghaiRadiusAt } from './shanghai.js';
 import { planOrientalPearl, createOrientalPearl, pearlRadiusAt } from './orientalpearl.js';
 import { planBurjKhalifa, createBurjKhalifa, burjWingAt } from './burjkhalifa.js';
+import { planTokyoSkytree, createTokyoSkytree, skytreeRadiusAt } from './tokyoskytree.js';
+import { planTaipei101, createTaipei101, taipeiRadiusAt } from './taipei101.js';
+import { planPetronas, createPetronas, petronasRadiusAt } from './petronas.js';
+import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
 import { WORLD, createMountain, createSatelliteCity } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
 import { RobberySystem } from './robbery.js';
 import { ReportSystem } from './report.js';
+import { AICitizenBrain } from './ai.js';
+import { KidnapSystem } from './kidnap.js';
 
 const ROBBERY_LABEL = { shop: '收银台', npc: '路人', ped: '行人', car: '车辆' };
 
@@ -171,8 +177,9 @@ export async function boot() {
   const zones = towerSpecs.map((s) => spreadZone(s));
   const landmarkSpecs = planLandmarks(layout, R, zones, 3);
   zones.push(...landmarkSpecs.map((s) => spreadZone(s)));
-  // 1:1 landmarks: 广州塔 (600 m), 上海中心大厦 (632 m), 东方明珠 (468 m),
-  // 哈里发塔（828 米）— 各自占用独立的市中心街区。
+  // 1:1 地标：广州塔（600 米）、上海中心大厦（632 米）、东方明珠（468 米）、
+  // 哈里发塔（828 米）、东京晴空塔（634 米）、台北 101（508 米）、
+  // 吉隆坡双子塔（452 米）、世贸中心一号（541 米）— 各自占用独立市中心街区。
   const cantonSpecs = planCantonTower(layout, R, zones, 1);
   zones.push(...cantonSpecs.map((s) => spreadZone(s)));
   const shanghaiSpecs = planShanghaiTower(layout, R, zones, 1);
@@ -180,14 +187,25 @@ export async function boot() {
   const pearlSpecs = planOrientalPearl(layout, R, zones, 1);
   zones.push(...pearlSpecs.map((s) => spreadZone(s)));
   const burjSpecs = planBurjKhalifa(layout, R, zones, 1);
+  zones.push(...burjSpecs.map((s) => spreadZone(s)));
+  // 世界级高楼：按真实高度与真实地上层数建模，可乘电梯到任意层。
+  const skytreeSpecs = planTokyoSkytree(layout, R, zones, 1);
+  zones.push(...skytreeSpecs.map((s) => spreadZone(s)));
+  const taipeiSpecs = planTaipei101(layout, R, zones, 1);
+  zones.push(...taipeiSpecs.map((s) => spreadZone(s)));
+  const petronasSpecs = planPetronas(layout, R, zones, 1);
+  zones.push(...petronasSpecs.map((s) => spreadZone(s)));
+  const wtcSpecs = planOneWTC(layout, R, zones, 1);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
+  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs];
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
-    ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+    ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs, ...giantSpecs,
   ]);
   const bigBuildings = [
-    ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+    ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs,
+    ...pearlSpecs, ...burjSpecs, ...giantSpecs,
   ];
   const keptInteriors = interiorSpecs.filter((s) =>
     !bigBuildings.some((t) => towerOverlap(s, t)) && !towerOverlap(s, policeStationSpec.reserve));
@@ -235,6 +253,10 @@ export async function boot() {
     ...shanghaiSpecs.map((spec) => createShanghaiTower(scene, spec)),
     ...pearlSpecs.map((spec) => createOrientalPearl(scene, spec)),
     ...burjSpecs.map((spec) => createBurjKhalifa(scene, spec)),
+    ...skytreeSpecs.map((spec) => createTokyoSkytree(scene, spec)),
+    ...taipeiSpecs.map((spec) => createTaipei101(scene, spec)),
+    ...petronasSpecs.map((spec) => createPetronas(scene, spec)),
+    ...wtcSpecs.map((spec) => createOneWTC(scene, spec)),
   ];
   // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
   // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
@@ -245,6 +267,10 @@ export async function boot() {
   const shanghaiTower = interiors.find((it) => it.isShanghaiTower) || null;
   const orientalPearl = interiors.find((it) => it.isOrientalPearl) || null;
   const burjKhalifa = interiors.find((it) => it.isBurjKhalifa) || null;
+  const tokyoSkyTree = interiors.find((it) => it.isTokyoSkytree) || null;
+  const taipei101 = interiors.find((it) => it.isTaipei101) || null;
+  const petronas = interiors.find((it) => it.isPetronas) || null;
+  const oneWTC = interiors.find((it) => it.isOneWTC) || null;
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -309,6 +335,9 @@ export async function boot() {
   // 抢劫：持枪抢劫市民、商店收银台和停放的车辆获取现金。
   const robbery = new RobberySystem();
   window.__ROBBERIES__ = robbery.log;
+  // 绑架：挟持路人当人质（路人独享），并可对当前人质灭口。
+  const kidnaps = new KidnapSystem();
+  window.__KIDNAPS__ = kidnaps.log;
   // 远处地标在小地图边缘加标记，让市中心玩家也能发现巨山 /
   // 第二城（它们远在地图范围之外）。
   hud.landmarks = [
@@ -471,6 +500,9 @@ export async function boot() {
     police.clear();
     cops.clear();
     reports.clear();
+    aiSuspects.length = 0;
+    aiBrain.clear();
+    kidnaps.clear();
     state.floorY = 0;
     state.floorIndex = 0;
     state.interior = null;
@@ -506,6 +538,7 @@ export async function boot() {
       police.clear();
       cops.clear();
       reports.clear();
+      kidnaps.clear();
       updateSky();
       hud.toast('睡了个好觉 · 早上 8:00，生命已恢复', 'good', 3000);
       window.__SLEEPS__ = (window.__SLEEPS__ || 0) + 1;
@@ -548,11 +581,15 @@ export async function boot() {
   // 电话接通后通缉星级上升，警方进入警戒，
   // 警车 / 警员会迅速赶到。
   const reports = new ReportSystem(scene, {
-    onReport: (pos, severity, witness) => {
-      state.wanted = Math.min(5, state.wanted + Math.max(0.5, severity));
-      state.wantedTimer = Math.max(state.wantedTimer, 32);
+    onReport: (pos, severity, witness, offender) => {
+      // 只有「玩家犯罪」才升玩家通缉；路人抢/绑架玩家时玩家是受害者，
+      // 目击者报警只让警方警戒，绝不能反过来通缉玩家（否则警方会开枪打玩家）。
+      if (!offender) {
+        state.wanted = Math.min(5, state.wanted + Math.max(0.5, severity));
+        state.wantedTimer = Math.max(state.wantedTimer, 32);
+      }
       police.setAlert();
-      hud.toast('目击者报警了！警方正在赶来', 'bad', 2400);
+      hud.toast(offender ? '目击者报警了！警方正在追捕犯罪嫌疑人' : '目击者报警了！警方正在赶来', 'bad', 2400);
     },
     onToast: (msg, kind, ms) => hud.toast(msg, kind, ms),
   });
@@ -570,6 +607,85 @@ export async function boot() {
     return true;
   }
   state.callPolice = callPolice;
+
+  // ------------------------------------------------------------------ 市民 AI
+  // 附近市民的「巡逻 / 抢劫玩家」意图由服务端智谱 GLM 定期给出，
+  // 密钥只在服务端；网络异常时由本地决策兜底。
+  const aiBrain = new AICitizenBrain({ onToast: (m, k) => hud.toast(m, k) });
+  // 正在被警方追捕的 AI 嫌疑人（NPC 或路人抢劫玩家后入列）。
+  const aiSuspects = [];        // { entity, wanted, timer, arrests }
+  let mugCooldownGlobal = 0;     // 全局抢劫节流，避免同一时刻多人同时抢
+
+  // 让某个市民实施抢劫玩家：扣现金、进入抢夺姿势、触发目击报警。
+  function npcMugPlayer(entity) {
+    if (!entity || entity.downed || entity.arrested || entity.mugging > 0) return false;
+    if (state.mode !== 'foot') return false;   // 开车 / 飞行时不适合被抢
+    const dist = Math.hypot(entity.position.x - player.position.x, entity.position.z - player.position.z);
+    if (dist > 3.2) return false;
+    // 抢夺：扣掉玩家一部分现金，市民携带赃款并进入通缉
+    const amount = Math.min(state.cash, 40 + Math.floor(Math.random() * 90));
+    if (amount > 0) {
+      state.cash -= amount;
+      entity.cash = (entity.cash || 0) + amount;
+    }
+    entity.mugging = 1.1;
+    entity.flee = 0;
+    entity.aiIntent = 'patrol';
+    entity.mugCooldown = 40 + Math.random() * 30;   // 同一人短时间内不再抢
+    entity.wanted = 1;
+    mugCooldownGlobal = 6;
+    // 目击者（其它市民）看到抢劫会报警；犯罪主体是路人，不升玩家通缉。
+    const crowd = [...traffic.peds, ...npcMgr.list].filter((e) => e !== entity);
+    reports.witness(entity.position, 1.2, crowd, (e) => aiBrain.reportWilling(e.id), entity);
+    // 该嫌疑人加入警方追捕名单
+    if (!aiSuspects.find((s) => s.entity === entity)) {
+      aiSuspects.push({ entity, wanted: 1, timer: 45 });
+    }
+    police.setAlert();
+    police.callout(entity.position);
+    cops.callout(entity.position);
+    hud.toast(`${entity.name || '路人'} 抢劫了你${amount > 0 ? ` · 损失 $${amount}` : ''}！警方正在赶来`, 'bad', 3200);
+    window.__MUGGINGS__ = (window.__MUGGINGS__ || 0) + 1;
+    return true;
+  }
+  state.npcMugPlayer = npcMugPlayer;
+
+  // 让某个市民绑架玩家：勒索赎金、造成伤害、目击报警并入列警方追捕。
+  // 与抢劫的区别：赎金更高、会伤人、通缉升级更快。
+  function npcKidnapPlayer(entity) {
+    if (!entity || entity.downed || entity.arrested || entity.mugging > 0) return false;
+    if (state.mode !== 'foot') return false;   // 开车 / 飞行时不适合被绑架
+    const dist = Math.hypot(entity.position.x - player.position.x, entity.position.z - player.position.z);
+    if (dist > 3.2) return false;
+    // 勒索赎金：比普通抢劫更高。
+    const amount = Math.min(state.cash, 60 + Math.floor(Math.random() * 120));
+    if (amount > 0) {
+      state.cash -= amount;
+      entity.cash = (entity.cash || 0) + amount;
+    }
+    // 绑架伴随暴力：造成少量伤害（可能触发被捕）。
+    damagePlayer(12, `${entity.name || '路人'} 绑架了你`);
+    entity.mugging = 1.3;
+    entity.flee = 0;
+    entity.aiIntent = 'patrol';
+    entity.mugCooldown = 45 + Math.random() * 30;
+    entity.wanted = 2;
+    mugCooldownGlobal = 7;
+    // 目击者（其它市民）看到绑架会报警；犯罪主体是路人，不升玩家通缉。
+    const crowd = [...traffic.peds, ...npcMgr.list].filter((e) => e !== entity);
+    const witnesses = reports.witness(entity.position, 2.2, crowd, (e) => aiBrain.reportWilling(e.id), entity);
+    // 该嫌疑人加入警方追捕名单（通缉更高）。
+    if (!aiSuspects.find((s) => s.entity === entity)) {
+      aiSuspects.push({ entity, wanted: 2, timer: 60 });
+    }
+    police.setAlert();
+    police.callout(entity.position);
+    cops.callout(entity.position);
+    hud.toast(`${entity.name || '路人'} 绑架了你${amount > 0 ? ` · 被勒索 $${amount}` : ''}！已报警，警方正在赶来`, 'bad', 3600);
+    window.__KIDNAPPED_PLAYER__ = (window.__KIDNAPPED_PLAYER__ || 0) + 1;
+    return true;
+  }
+  state.npcKidnapPlayer = npcKidnapPlayer;
 
   // ------------------------------------------------------------------ 飞机
   // 飞机放在共享的 `cars` 数组里，因此自动继承射击、小地图
@@ -624,6 +740,21 @@ export async function boot() {
   const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9 });
   const bulletGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 4);
   bulletGeo.rotateX(Math.PI / 2);
+  // 灭口血迹：贴地的暗红圆斑，数量有上限避免无限堆积。
+  const bloodStains = [];
+  const bloodMat = new THREE.MeshBasicMaterial({ color: 0x7a0f16, transparent: true, opacity: 0.82, depthWrite: false });
+  const bloodGeo = new THREE.CircleGeometry(1, 18);
+  bloodGeo.rotateX(-Math.PI / 2);
+  function spawnBlood(pos) {
+    const m = new THREE.Mesh(bloodGeo, bloodMat);
+    const r = 0.9 + Math.random() * 0.7;
+    m.scale.set(r, r, r);
+    m.position.set(pos.x, (pos.y || 0) + 0.03, pos.z);
+    m.rotation.z = Math.random() * Math.PI;
+    scene.add(m);
+    bloodStains.push(m);
+    if (bloodStains.length > 40) scene.remove(bloodStains.shift());
+  }
 
   function handleShoot(from, to, weapon = currentWeapon()) {
     window.__SHOTS__ = (window.__SHOTS__ || 0) + 1;
@@ -715,7 +846,7 @@ export async function boot() {
       flash();
       // 附近市民看到开枪会拨打 911。
       reports.witness(end, weapon.splash ? 2.2 : (pedHit || npcHit ? 1.6 : 1.1),
-        [...traffic.peds, ...npcMgr.list]);
+        [...traffic.peds, ...npcMgr.list], (e) => aiBrain.reportWilling(e.id));
     }
 
     // 火箭筒：命中点周围的范围伤害
@@ -1212,7 +1343,7 @@ export async function boot() {
     flash();
     // 路人看到抢劫也会报警。
     reports.witness(player.position, result.type === 'shop' ? 2.0 : 1.2,
-      [...traffic.peds, ...npcMgr.list]);
+      [...traffic.peds, ...npcMgr.list], (e) => aiBrain.reportWilling(e.id));
 
     const who = result.type === 'shop' ? '便利店' : (result.name || result.label);
     if (result.type === 'car') {
@@ -1237,6 +1368,63 @@ export async function boot() {
     return true;
   }
   state.rob = () => doRobbery();
+
+  // 犯罪目击者的报警决定交给 AI：AI 明确说「不报」的目击者会冷眼旁观，
+  // 其余（含 AI 尚未决策的人）照常报警。所有犯罪共用此回调。
+  const decideWitness = (e) => aiBrain.reportWilling(e.id);
+
+  // ------------------------------------------------------------------ 绑架 / 灭口
+  // 绑架：把最近的路人变成跟随玩家的人质（路人独享，具名 NPC 不接受绑架）。
+  function doKidnap() {
+    if (!state.started || state.mode !== 'foot' || state.sleeping) return false;
+    const target = kidnaps.findTarget({ pos: player.position, traffic });
+    if (!target) {
+      hud.toast('附近没有可绑架的路人', 'bad', 1400);
+      return false;
+    }
+    const r = kidnaps.bind(target);
+    if (!r.ok) return false;
+    state.wanted = Math.min(5, state.wanted + r.wanted);
+    state.wantedTimer = Math.max(state.wantedTimer, r.timer);
+    flash();
+    // 目击者（不含人质本人）是否报警由 AI 决定
+    const crowd = [...traffic.peds, ...npcMgr.list].filter((e) => e !== target.entity);
+    reports.witness(player.position, 1.8, crowd, decideWitness);
+    police.setAlert && police.setAlert();
+    hud.toast(`你绑架了${r.name}！按 L 灭口 · 通缉升级`, 'bad', 3200);
+    window.__LAST_KIDNAP__ = r;
+    return true;
+  }
+  state.kidnap = () => doKidnap();
+
+  // 灭口：杀死当前人质（仅路人），留下血迹并大幅升级通缉。
+  function doSilence() {
+    if (!state.started || state.mode !== 'foot' || state.sleeping) return false;
+    const r = kidnaps.silence();
+    if (!r.ok) {
+      hud.toast('你没有可灭口的人质', 'bad', 1400);
+      return false;
+    }
+    state.wanted = Math.min(5, state.wanted + r.wanted);
+    state.wantedTimer = Math.max(state.wantedTimer, r.timer);
+    spawnBlood(r.position);
+    flash();
+    const crowd = [...traffic.peds, ...npcMgr.list];
+    reports.witness(r.position, 2.6, crowd, decideWitness);
+    police.setAlert && police.setAlert();
+    hud.toast(`你灭口了${r.name}！通缉大幅升级`, 'bad', 3400);
+    window.__LAST_SILENCE__ = r;
+    return true;
+  }
+  state.silence = () => doSilence();
+
+  // 释放当前人质（不额外加重通缉）。
+  function releaseHostage() {
+    const ped = kidnaps.release();
+    if (ped) hud.toast(`${ped.name || '路人'} 逃走了`, 'good', 1800);
+    return !!ped;
+  }
+  state.releaseHostage = () => releaseHostage();
 
   const _v = new THREE.Vector3();
 
@@ -1300,6 +1488,8 @@ export async function boot() {
     if (e.code === 'KeyV') { if (state.started) toggleView(); }
     if (e.code === 'KeyG') { if (state.started) toggleHudNav(); }
     if (e.code === 'KeyR') { if (state.started) doRobbery(); }
+    if (e.code === 'KeyK') { if (state.started) doKidnap(); }
+    if (e.code === 'KeyL') { if (state.started) doSilence(); }
     if (e.code === 'KeyB') { if (state.started) callPolice(); }
     // 武器选择（步行时有效）
     if (e.code === 'Digit1') selectWeapon(0);
@@ -1887,6 +2077,31 @@ export async function boot() {
       npcMgr.update(dt, player.position);
       reports.update(dt);
 
+      // 市民 AI：定期向服务端请求意图，写入每个市民的 aiIntent / aiMood / lines
+      const allCitizens = [...npcMgr.list, ...traffic.peds];
+      mugCooldownGlobal = Math.max(0, mugCooldownGlobal - dt);
+      aiBrain.update(dt, player.position, allCitizens, state.cash, state.wanted, state.time);
+      for (const c of allCitizens) {
+        if (c.arrested || c.downed) continue;
+        const intent = aiBrain.intent(c.id);
+        if (intent) {
+          c.aiIntent = intent.intent;
+          c.aiMood = intent.mood;
+          if (intent.line && c.lines && c.lines.length < 4 && !c.lines.includes(intent.line)) {
+            c.lines.push(intent.line);
+          }
+        }
+        // AI 决定犯罪且已贴近玩家 → 实施抢劫 / 绑架（全局节流）
+        if ((c.aiIntent === 'rob' || c.aiIntent === 'kidnap') &&
+            c.mugging <= 0 && mugCooldownGlobal <= 0 && c.wanted <= 0 && !c.robbed) {
+          const d = Math.hypot(c.position.x - player.position.x, c.position.z - player.position.z);
+          if (d <= 2.6) {
+            if (c.aiIntent === 'kidnap') npcKidnapPlayer(c);
+            else npcMugPlayer(c);
+          }
+        }
+      }
+
       // 交互：电梯 / 床上睡觉优先于 NPC 对话
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
         const lift = nearElevator(player.position, 3.2);
@@ -1911,10 +2126,44 @@ export async function boot() {
         if (state.wantedTimer <= 0) state.wanted = Math.max(0, state.wanted - dt * 0.12);
       }
 
-      // 警车追捕（目标是步行的玩家或他们的车）
-      const perpPos = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
-      police.update(dt, perpPos, state.wanted);
-      cops.update(dt, perpPos, state.wanted);
+      // AI 嫌疑人：抢劫玩家的市民被警方追捕，抓到后带走并归还赃款。
+      for (let i = aiSuspects.length - 1; i >= 0; i--) {
+        const s = aiSuspects[i];
+        const e = s.entity;
+        s.timer -= dt;
+        if (e.downed || e.arrested || s.timer <= 0) {
+          if (s.timer <= 0 && !e.arrested && !e.downed) {
+            // 逃脱：恢复巡逻
+            e.wanted = 0; e.aiIntent = 'patrol'; e.mugCooldown = 30;
+          }
+          aiSuspects.splice(i, 1);
+          continue;
+        }
+        // 警方贴近嫌疑人即视为逮捕
+        const copNear = cops.list.some((c) =>
+          Math.hypot(c.position.x - e.position.x, c.position.z - e.position.z) < 10) ||
+          police.units.some((u) => Math.hypot(u.car.position.x - e.position.x, u.car.position.z - e.position.z) < 12);
+        if (copNear) {
+          e.arrested = true;
+          e.wanted = 0;
+          e.aiIntent = 'patrol';
+          const recovered = Math.max(0, Math.floor((e.cash || 0) * 0.6));
+          state.cash += recovered;
+          hud.toast(`${e.name || '嫌疑人'} 被警方逮捕${recovered > 0 ? ` · 追回 $${recovered}` : ''}`, 'good', 3000);
+          window.__ARRESTS__ = (window.__ARRESTS__ || 0) + 1;
+          if (e.group) e.group.visible = false;
+          aiSuspects.splice(i, 1);
+        }
+      }
+
+      // 警车追捕目标：优先 AI 嫌疑人，其次才是玩家
+      const suspect = aiSuspects[0];
+      const perpPos = suspect ? suspect.entity.position
+        : ((state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position);
+      const perpWanted = suspect ? Math.max(1, suspect.wanted) : state.wanted;
+      // 追捕 AI 嫌疑人时，警车不撞击、警员开火不误伤受害玩家。
+      police.update(dt, perpPos, perpWanted, !suspect);
+      cops.update(dt, perpPos, perpWanted, !suspect);
 
       // 曳光弹
       for (let i = tracers.length - 1; i >= 0; i--) {
@@ -2073,7 +2322,7 @@ export async function boot() {
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
         if (lift && state.interior && state.interior.isTower) {
           if (state.interior.isLandmark || state.interior.isFloorLandmark) {
-            setPrompt(`<kbd>E</kbd> 选择楼层（1–20F）· ${state.interior.name}${state.floorY > 0.5 ? ` · 当前 ${state.floorIndex}F` : ''}`);
+            setPrompt(`<kbd>E</kbd> 选择楼层（1–${state.interior.totalFloors || 20}F）· ${state.interior.name}${state.floorY > 0.5 ? ` · 当前 ${state.floorIndex}F` : ''}`);
           } else {
             setPrompt(state.floorY > 0.5
               ? `<kbd>E</kbd> 乘电梯下楼 · ${state.interior.name}`
@@ -2184,6 +2433,8 @@ export async function boot() {
   window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
+    kidnaps, doKidnap, doSilence, releaseHostage, spawnBlood,
+    aiBrain, aiSuspects, npcMugPlayer, npcKidnapPlayer, decideWitness,
     cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
@@ -2191,6 +2442,11 @@ export async function boot() {
     shanghaiTower, shanghaiSpecs, shanghaiRadiusAt,
     orientalPearl, pearlSpecs, pearlRadiusAt,
     burjKhalifa, burjSpecs, burjWingAt,
+    tokyoSkyTree, skytreeSpecs, skytreeRadiusAt,
+    taipei101, taipeiSpecs, taipeiRadiusAt,
+    petronas, petronasSpecs, petronasRadiusAt,
+    oneWTC, wtcSpecs, wtcRadiusAt,
+    giantSpecs,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
 }
@@ -2215,7 +2471,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));

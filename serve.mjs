@@ -27,8 +27,156 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
+// ------------------------------------------------------------- AI 决策代理
+// 大模型的密钥只保存在服务端 ai-key.json（已加入 .gitignore），
+// 绝不下发给浏览器。浏览器把附近市民状态发到这里，服务端调用
+// 智谱 GLM 得到结构化决策再回传；模型不可用时回退到本地决策。
+let AI_CFG = null;
+try {
+  AI_CFG = JSON.parse(fs.readFileSync(path.join(ROOT, 'ai-key.json'), 'utf8'));
+  if (!AI_CFG.apiKey || !AI_CFG.model) AI_CFG = null;
+} catch { AI_CFG = null; }
+const AI_MODEL = AI_CFG?.model || 'glm-4-flash-250414';
+const AI_ENDPOINT = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+// AI 市民对玩家起歹意（抢劫 / 绑架）的固定概率：89.9%。
+const AI_CRIME_CHANCE = 0.899;
+// 同一时刻只允许一个模型请求在飞，并限制最小调用间隔，
+// 避免短时间内连续请求触发服务商的 QPS 限流（HTTP 429）。
+let aiBusy = false;
+let aiLastCall = 0;
+const AI_MIN_GAP = 8000;
+const aiStats = { calls: 0, ok: 0, fail: 0, lastError: null, lastMs: 0 };
+
+function aiFallback(payload) {
+  // 无密钥 / 网络失败时的本地决策：每个市民按固定 89.9% 概率起歹意，
+  // 保证模型不可用时 NPC 依然会按设定概率抢劫或绑架玩家。
+  const out = [];
+  for (const c of payload?.citizens || []) {
+    const want = Math.random() < AI_CRIME_CHANCE;
+    // 起歹意时在抢劫与绑架之间各半随机。
+    const intent = want ? (Math.random() < 0.5 ? 'rob' : 'kidnap') : 'patrol';
+    // 报警意愿：保安/店员/教师等守法角色更愿意报警；凶狠的亡命徒多半冷眼旁观。
+    const lawful = /保安|警察|店员|教师|医生|护士|退休|清洁工/.test(c.role || '');
+    const report = want ? Math.random() < 0.25 : (lawful ? 0.9 : 0.65);
+    out.push({
+      id: c.id,
+      intent,
+      mood: want ? '凶狠' : '平静',
+      line: want ? (intent === 'kidnap' ? '跟我们走一趟！' : '把钱交出来！') : '今天天气不错。',
+      report: Math.random() < report,
+    });
+  }
+  return out;
+}
+
+function parseAIDecisions(text) {
+  // 模型偶尔会包 ```json 代码块或加前后缀；抽取第一个 JSON 数组。
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start < 0 || end <= start) throw new Error('AI 未返回 JSON 数组');
+  const arr = JSON.parse(text.slice(start, end + 1));
+  if (!Array.isArray(arr)) throw new Error('AI 返回的不是数组');
+  return arr.map((d) => ({
+    id: String(d.id ?? ''),
+    intent: d.intent === 'rob' ? 'rob' : d.intent === 'kidnap' ? 'kidnap' : 'patrol',
+    mood: typeof d.mood === 'string' ? d.mood.slice(0, 12) : '平静',
+    line: typeof d.line === 'string' ? d.line.replace(/[\x00-\x1f\x7f<>]/g, '').slice(0, 40) : '',
+    report: d.report === true || d.report === 'true' || d.report === 1 || d.report === '是',
+  }));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 16384) throw new Error('请求体过大');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+}
+
+function sendAPIJSON(res, code, obj) {
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+async function handleAI(req, res) {
+  if (aiBusy) { sendAPIJSON(res, 429, { decisions: [], busy: true, fallback: true }); return; }
+  let payload;
+  try { payload = await readBody(req); } catch { sendAPIJSON(res, 400, { error: 'bad request' }); return; }
+  if (!AI_CFG) {
+    aiStats.fail++;
+    sendAPIJSON(res, 200, { decisions: aiFallback(payload), fallback: true, reason: 'no-key', model: AI_MODEL });
+    return;
+  }
+  const citizens = (payload.citizens || []).slice(0, 12).map((c) => ({
+    id: String(c.id ?? ''), name: String(c.name || '市民').slice(0, 12), role: String(c.role || '路人').slice(0, 12),
+    distance: Math.round(Number(c.distance) || 0), cash: Math.round(Number(c.cash) || 0),
+    mood: String(c.mood || '平静').slice(0, 12),
+  }));
+  if (!citizens.length) { sendAPIJSON(res, 200, { decisions: [], fallback: false, model: AI_MODEL }); return; }
+  const system = '你在控制一个开放世界游戏里的市民。根据每个人的状态决定是否对玩家犯罪，以及看到犯罪是否会报警。'
+    + '只输出 JSON 数组，不要解释。格式：[{"id":"原始id","intent":"rob或kidnap或patrol","mood":"情绪两字","line":"一句中文台词","report":true或false}].'
+    + '关键规则：每个市民有 89.9% 的概率犯罪（intent 填 rob 抢劫 或 kidnap 绑架，两者随机各半），只有约 10% 的市民保持 patrol。'
+    + 'rob 表示抢劫玩家钱财，kidnap 表示绑架挟持玩家。绝大多数市民都应该是 rob 或 kidnap，少数才是 patrol。'
+    + 'report 表示此人是否愿意报警：守法角色多为 true；凶狠、想犯罪、亡命徒多为 false。';
+  const user = JSON.stringify({
+    time: payload.time ?? 12, wanted: payload.wanted ?? 0,
+    playerCash: Math.round(Number(payload.playerCash) || 0), citizens,
+  });
+  aiBusy = true;
+  aiStats.calls++;
+  const t0 = Date.now();
+  try {
+    // QPS 节流：距上次调用不足 8 秒时直接返回本地决策，
+    // 把模型额度留给真正需要的新鲜判断。
+    const gap = Date.now() - aiLastCall;
+    if (gap < AI_MIN_GAP) {
+      sendAPIJSON(res, 200, { decisions: aiFallback(payload), fallback: true,
+        reason: 'throttled', model: AI_MODEL });
+      return;
+    }
+    aiLastCall = Date.now();
+    const body = JSON.stringify({ model: AI_MODEL, messages: [
+      { role: 'system', content: system }, { role: 'user', content: user },
+    ], temperature: 0.8, max_tokens: 512 });
+    const doFetch = () => fetch(AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'authorization': `Bearer ${AI_CFG.apiKey}`, 'content-type': 'application/json' },
+      body, signal: AbortSignal.timeout(25000),
+    });
+    let resp = await doFetch();
+    // 429 时稍等再试一次，避免偶发限流直接降级
+    if (resp.status === 429) {
+      await new Promise((r) => setTimeout(r, 3000));
+      resp = await doFetch();
+    }
+    if (!resp.ok) throw new Error(`AI HTTP ${resp.status}`);
+    const data = await resp.json();
+    const text = data?.choices?.[0]?.message?.content || '';
+    const decisions = parseAIDecisions(text);
+    aiStats.ok++; aiStats.lastMs = Date.now() - t0; aiStats.lastError = null;
+    sendAPIJSON(res, 200, { decisions, fallback: false, model: data.model || AI_MODEL });
+  } catch (err) {
+    aiStats.fail++; aiStats.lastError = String(err?.message || err); aiStats.lastMs = Date.now() - t0;
+    sendAPIJSON(res, 200, { decisions: aiFallback(payload), fallback: true, reason: aiStats.lastError, model: AI_MODEL });
+  } finally {
+    aiBusy = false;
+  }
+}
+
 const server = http.createServer((req, res) => {
-  let urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+  let urlPath;
+  try { urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+  catch { res.writeHead(400).end('bad request'); return; }
+  // AI 代理：密钥只在服务端使用
+  if (urlPath === '/api/ai/npc' && req.method === 'POST') { handleAI(req, res); return; }
+  // 诊断端点：只暴露调用统计，绝不暴露密钥
+  if (urlPath === '/api/ai/status' && req.method === 'GET') {
+    sendAPIJSON(res, 200, { configured: !!AI_CFG, model: AI_MODEL, crimeChance: AI_CRIME_CHANCE, ...aiStats, lastError: aiStats.lastError });
+    return;
+  }
   if (urlPath === '/') urlPath = '/index.html';
   const filePath = path.join(ROOT, path.normalize(urlPath).replace(/^([\\/])+/, ''));
   if (!filePath.startsWith(ROOT)) { res.writeHead(403).end('forbidden'); return; }

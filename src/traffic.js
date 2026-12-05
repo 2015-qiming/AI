@@ -233,9 +233,13 @@ function normalizeAngle(a) {
 
 // ------------------------------------------------------------------ 行人
 export class Pedestrian {
-  constructor(scene, colliders, start, rect) {
+  constructor(scene, colliders, start, rect, id = null) {
     this.colliders = colliders;
     this.rect = rect;
+    this.id = id || `ped-${Math.random().toString(36).slice(2, 9)}`;
+    this.name = '路人';
+    this.role = '路人';
+    this.lines = [];
     this.position = start.clone();
     this.speed = 1.1 + Math.random() * 0.5;
     this.phase = Math.random() * 10;
@@ -254,6 +258,16 @@ export class Pedestrian {
     this.report = 0;
     this.reportFacing = 0;
     this.reportMarker = null;
+    // AI 意图与抢劫玩家状态
+    this.aiMood = '平静';
+    this.aiIntent = 'patrol';
+    this.mugging = 0;
+    this.mugCooldown = 6 + Math.random() * 8;
+    this.wanted = 0;
+    this.arrested = false;
+    // 绑架：被挟持后跟随玩家行走；灭口后倒地不起。
+    this.kidnapped = false;
+    this.silenced = false;
 
     this.group = new THREE.Group();
     this._buildModel();
@@ -333,6 +347,28 @@ export class Pedestrian {
       this.group.position.y = -t * 0.32;
       return;
     }
+    // 被绑架：作为人质紧跟玩家身后约 1.7 米，不再自主巡逻或逃跑。
+    if (this.kidnapped) {
+      const dx = playerPos.x - this.position.x, dz = playerPos.z - this.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1.7) {
+        const nx = dx / d, nz = dz / d;
+        const stop = Math.min(this.speed * 3.4, (d - 1.7) / Math.max(dt, 0.001));
+        this.position.x += nx * stop * dt;
+        this.position.z += nz * stop * dt;
+        this.yaw += normalizeAngle(Math.atan2(nx, nz) - this.yaw) * Math.min(1, dt * 9);
+        this.phase += dt * 15;
+        const s = Math.sin(this.phase);
+        this.legL.rotation.x = s * 0.7; this.legR.rotation.x = -s * 0.7;
+        this.armL.rotation.x = -s * 0.5; this.armR.rotation.x = s * 0.5;
+      } else {
+        this.legL.rotation.x *= 0.8; this.legR.rotation.x *= 0.8;
+        this.yaw += normalizeAngle(Math.atan2(dx, dz) - this.yaw) * Math.min(1, dt * 6);
+      }
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
     // 目击犯罪：站定、转向现场、手机贴耳。
     // 可见气泡由 ReportSystem 挂载并在那里做动画。
     if (this.report > 0) {
@@ -346,6 +382,36 @@ export class Pedestrian {
     }
 
     const distPlayer = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+    this.mugCooldown = Math.max(0, this.mugCooldown - dt);
+
+    // AI 抢劫 / 绑架玩家：贴近 → 实施犯罪 → 逃跑（由主循环触发 mugging）
+    const muggingAI = (this.aiIntent === 'rob' || this.aiIntent === 'kidnap') && this.mugCooldown <= 0 && distPlayer < 32;
+    if (this.mugging > 0 || (muggingAI && distPlayer <= 2.0)) {
+      this.mugging = Math.max(0, this.mugging - dt);
+      this.yaw += normalizeAngle(Math.atan2(playerPos.x - this.position.x, playerPos.z - this.position.z) - this.yaw) * Math.min(1, dt * 10);
+      this.armR.rotation.x = -1.6;
+      this.armL.rotation.x = -0.4;
+      this.legL.rotation.x = 0; this.legR.rotation.x = 0;
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
+    if (muggingAI && distPlayer > 2.0) {
+      const dx = playerPos.x - this.position.x, dz = playerPos.z - this.position.z;
+      const l = distPlayer || 1;
+      const nx = dx / l, nz = dz / l;
+      this.position.x += nx * this.speed * 2.0 * dt;
+      this.position.z += nz * this.speed * 2.0 * dt;
+      this.yaw += normalizeAngle(Math.atan2(nx, nz) - this.yaw) * Math.min(1, dt * 8);
+      this.phase += dt * 14;
+      const s = Math.sin(this.phase);
+      this.legL.rotation.x = s * 0.75; this.legR.rotation.x = -s * 0.75;
+      this.armL.rotation.x = -s * 0.6; this.armR.rotation.x = s * 0.6;
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return;
+    }
+
     if (distPlayer < 6) this.flee = Math.max(this.flee, 0.8);
     this.flee = Math.max(0, this.flee - dt * 0.5);
 
