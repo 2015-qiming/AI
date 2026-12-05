@@ -83,7 +83,8 @@ check('lift panel shows each floor theme',
 const tower = await ev(`(() => { const g = window.__GAME__; const c = g.cantonTower;
   return {
     exists: !!c, name: c?.name, height: c?.height, body: c?.bodyHeight,
-    floors: c?.totalFloors, deck: c?.deckY, f20: c?.floorY(20), f10: c?.floorY(10),
+    floors: c?.totalFloors, deck: c?.deckY,
+    fTop: c?.floorY(c?.totalFloors || 1), f10: c?.floorY(10),
     isTower: c?.isTower, isCanton: c?.isCantonTower, isLandmark: c?.isLandmark,
     lobby: !!(c?.door && c?.elevator && c?.outside && c?.inside),
     solids: c?.solids.length, decor: c?.decorCount,
@@ -94,9 +95,9 @@ const tower = await ev(`(() => { const g = window.__GAME__; const c = g.cantonTo
 })()`);
 check('广州塔 exists and is separate from the 3 中心大厦', tower.exists && tower.name === '广州塔' && tower.isCanton && !tower.isLandmark && tower.landmarkCount === 3,
   `landmarks=${tower.landmarkCount}`);
-check('exactly 1:1 height (600 m total / 454 m body)', tower.height === 600 && tower.body === 454 && tower.deck === 454 && tower.f20 === 454,
+check('exactly 1:1 height (600 m total / 454 m body)', tower.height === 600 && tower.body === 454 && tower.deck === 454 && tower.fTop === 454,
   `height=${tower.height} body=${tower.body}`);
-check('20 floors mapped onto the main body', tower.floors === 20 && Math.round(tower.f10) === 227, `f10=${tower.f10}`);
+check('112 real floors mapped onto the main body', tower.floors === 112 && Math.round(tower.f10) === 41, `floors=${tower.floors} f10=${tower.f10}`);
 check('hourglass lattice: wide base, narrow waist, wide top',
   tower.r0 > 20 && tower.rWaist < 11 && tower.rTop > 14,
   `${tower.r0.toFixed(1)} → ${tower.rWaist.toFixed(1)} → ${tower.rTop.toFixed(1)}`);
@@ -113,19 +114,19 @@ const opened = await ev(`(() => { const g = window.__GAME__; const c = g.cantonT
   g.syncInteriorState(); g.rideElevator(c);
   return { open: g.state.floorOpen, title: document.getElementById('floorTitle').textContent,
     buttons: document.querySelectorAll('#floorGrid .floor-btn').length,
-    label: document.querySelectorAll('#floorGrid .floor-btn')[20]?.textContent };
+    label: [...document.querySelectorAll('#floorGrid .floor-btn')].at(-1)?.textContent };
 })()`);
-check('广州塔 lift opens the 21-button floor panel',
-  opened.open && opened.buttons === 21 && opened.title.includes('广州塔'),
+check('广州塔 lift opens one button per real floor',
+  opened.open && opened.buttons === 113 && opened.title.includes('广州塔'),
   `${opened.title} buttons=${opened.buttons}`);
 check('top floor is the 454 m observation deck', opened.label?.includes('454') && opened.label?.includes('顶层观景台'), opened.label);
 const reached = await ev(`(() => { const g = window.__GAME__; const c = g.cantonTower;
-  g.openFloorPanel(c); g.goToFloor(20);
-  return { y: g.player.position.y, want: c.floorY(20), idx: g.state.floorIndex,
+  g.openFloorPanel(c); g.goToFloor(c.totalFloors);
+  return { y: g.player.position.y, want: c.floorY(c.totalFloors), idx: g.state.floorIndex,
     interior: g.state.interior === c, closed: !g.state.floorOpen };
 })()`);
-check('goToFloor(20) teleports to the observation deck',
-  reached.y === reached.want && reached.idx === 20 && reached.interior && reached.closed,
+check('goToFloor(top) teleports to the observation deck',
+  reached.y === reached.want && reached.idx === 112 && reached.interior && reached.closed,
   `y=${reached.y}`);
 await sleep(900);
 const yAfter = await ev('window.__GAME__.player.position.y');

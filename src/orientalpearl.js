@@ -2,12 +2,13 @@
 // 263 米主观景层和 350 米太空舱 / 468 米天线。
 import * as THREE from 'three';
 import {
-  FLOOR_THEMES, themeForFloor, FloorDecorator, decorateFloor, floorHeight, labelTexture,
+  FLOOR_THEMES, themeForRealFloor, themesForFloors, flushCurvedSlabs,
+  FloorDecorator, decorateFloor, floorHeight, labelTexture,
 } from './landmarks.js';
 
 export const PEARL_HEIGHT = 468;
 export const PEARL_BODY_HEIGHT = 350;
-export const PEARL_FLOORS = 20;
+export const PEARL_FLOORS = 114;
 export const PEARL_OBSERVATION = 263;
 export const PEARL_NAME = '东方明珠';
 
@@ -227,27 +228,25 @@ export function createOrientalPearl(scene, spec) {
   buildTower(group, cx, cz, M);
 
   // ---- 20 层主题楼层；15F 位于 263 米球体，20F 在太空舱
+  // 114 层真实楼层：楼板/灯环/电梯标记批量绘制，主题循环使用。
   const decorator = new FloorDecorator(group);
+  const slabs = [], rings = [], markers = [];
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, body);
     const r = pearlRadiusAt(y) - 1.1;
-    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.34, 32), M.floor);
-    slab.position.set(cx, y - 0.17, cz);
-    slab.receiveShadow = true;
-    group.add(slab);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r - 0.3, 0.1, 6, 36), M.deckLight);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(cx, y + 0.05, cz);
-    group.add(ring);
-    box(2.6, 0.06, 2.6, M.cyan, elevator.x, y + 0.05, cz);
+    const theme = themeForRealFloor(n, total);
+    slabs.push({ x: cx, y: y - 0.17, z: cz, r, sy: 0.34, color: theme.main });
+    rings.push({ x: cx, y: y + 0.05, z: cz, r: r - 0.3, color: theme.accent });
+    markers.push({ x: elevator.x, y: y + 0.05, z: cz, sx: 2.6, sy: 0.06, sz: 2.6, color: 0x7ef0ff });
 
     const inner = Math.max(3.4, r - 2.8);
     decorateFloor({
       n, y,
       x0: cx - inner, x1: cx + inner, z0: cz - inner, z1: cz + inner,
-      elevator, decorator, addSolid, theme: themeForFloor(n),
+      elevator, decorator, addSolid, theme,
     });
   }
+  const slabCount = flushCurvedSlabs(group, slabs, rings, markers);
   const topR = pearlRadiusAt(body) - 0.4;
   for (const h of [0.35, RAIL_H]) {
     const rail = new THREE.Mesh(new THREE.TorusGeometry(topR, 0.12, 6, 40), M.steel);
@@ -259,7 +258,7 @@ export function createOrientalPearl(scene, spec) {
   addSolid(cx - edge, cz - 0.2, cx + edge, cz + 0.2, body, RAIL_H);
   addSolid(cx - edge, cz - edge, cx - edge + 0.4, cz + edge, body, RAIL_H);
   addSolid(cx + edge - 0.4, cz - edge, cx + edge, cz + edge, body, RAIL_H);
-  const decorCount = decorator.flush();
+  const decorCount = decorator.flush() + slabCount;
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
@@ -274,7 +273,7 @@ export function createOrientalPearl(scene, spec) {
     height, bodyHeight: body, totalFloors: total, deckY: body, railH: RAIL_H,
     observationY: PEARL_OBSERVATION,
     floors: Array.from({ length: total }, (_, i) => i + 1),
-    floorThemes: FLOOR_THEMES.slice(1, total + 1),
+    floorThemes: themesForFloors(total),
     decorCount,
     floorY: (n) => floorHeight(n, total, body),
     elevator,

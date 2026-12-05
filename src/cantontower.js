@@ -3,11 +3,12 @@
 // 可进入大堂，电梯面板与 888 米中心大厦一致。
 import * as THREE from 'three';
 import {
-  FLOOR_THEMES, themeForFloor, FloorDecorator, decorateFloor, floorHeight, labelTexture,
+  FLOOR_THEMES, themeForRealFloor, themesForFloors, flushCurvedSlabs,
+  FloorDecorator, decorateFloor, floorHeight, labelTexture,
 } from './landmarks.js';
 
 export const CANTON_HEIGHT = 600;
-export const CANTON_BODY_HEIGHT = 1654;
+export const CANTON_BODY_HEIGHT = 454;
 export const CANTON_FLOORS = 112;
 export const CANTON_NAME = '广州塔';
 
@@ -260,27 +261,25 @@ export function createCantonTower(scene, spec) {
   buildLattice(group, cx, cz, M);
   buildAntenna(group, cx, cz, M);
 
+  // 112 层真实楼层：楼板/灯环/电梯标记批量绘制，主题循环使用。
   const decorator = new FloorDecorator(group);
+  const slabs = [], rings = [], markers = [];
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, body);
     const r = cantonRadiusAt(y) - 1.1;
-    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.34, 36), M.floor);
-    slab.position.set(cx, y - 0.17, cz);
-    slab.receiveShadow = true;
-    group.add(slab);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r - 0.35, 0.1, 6, 36), M.deckLight);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(cx, y + 0.05, cz);
-    group.add(ring);
-    box(2.6, 0.06, 2.6, M.cyan, elevator.x, y + 0.05, cz);
+    const theme = themeForRealFloor(n, total);
+    slabs.push({ x: cx, y: y - 0.17, z: cz, r, sy: 0.34, color: theme.main });
+    rings.push({ x: cx, y: y + 0.05, z: cz, r: r - 0.35, color: theme.accent });
+    markers.push({ x: elevator.x, y: y + 0.05, z: cz, sx: 2.6, sy: 0.06, sz: 2.6, color: 0x7ef0ff });
 
     const inner = Math.max(3.4, r - 2.6);
     decorateFloor({
       n, y,
       x0: cx - inner, x1: cx + inner, z0: cz - inner, z1: cz + inner,
-      elevator, decorator, addSolid, theme: themeForFloor(n),
+      elevator, decorator, addSolid, theme,
     });
   }
+  const slabCount = flushCurvedSlabs(group, slabs, rings, markers);
 
   // 454 米观景台边缘的矮护栏
   const topY = body;
@@ -295,7 +294,7 @@ export function createCantonTower(scene, spec) {
   addSolid(cx - edge, cz - 0.2, cx + edge, cz + 0.2, topY, RAIL_H);
   addSolid(cx - edge, cz - edge, cx - edge + 0.4, cz + edge, topY, RAIL_H);
   addSolid(cx + edge - 0.4, cz - edge, cx + edge, cz + edge, topY, RAIL_H);
-  const decorCount = decorator.flush();
+  const decorCount = decorator.flush() + slabCount;
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
@@ -309,7 +308,7 @@ export function createCantonTower(scene, spec) {
     name: CANTON_NAME,
     height, bodyHeight: body, totalFloors: total, deckY: body, railH: RAIL_H,
     floors: Array.from({ length: total }, (_, i) => i + 1),
-    floorThemes: FLOOR_THEMES.slice(1, total + 1),
+    floorThemes: themesForFloors(total),
     decorCount,
     floorY: (n) => floorHeight(n, total, body),
     elevator,

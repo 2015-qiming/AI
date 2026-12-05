@@ -2,11 +2,12 @@
 // 可进入的大堂，与其他地标相同的 20 层主题内饰 / 电梯面板。
 import * as THREE from 'three';
 import {
-  FLOOR_THEMES, themeForFloor, FloorDecorator, decorateFloor, floorHeight, labelTexture,
+  FLOOR_THEMES, themeForRealFloor, themesForFloors, flushCurvedSlabs,
+  FloorDecorator, decorateFloor, floorHeight, labelTexture,
 } from './landmarks.js';
 
 export const SHANGHAI_HEIGHT = 632;
-export const SHANGHAI_FLOORS = 20;
+export const SHANGHAI_FLOORS = 127;
 export const SHANGHAI_TWIST = (Math.PI * 2) / 3; // 120°，约每真实楼层 1°
 export const SHANGHAI_OBSERVATION = 546;         // "上海之巅", 118F
 export const SHANGHAI_NAME = '上海中心大厦';
@@ -232,27 +233,25 @@ export function createShanghaiTower(scene, spec) {
   group.add(beacon);
 
   // ---- 20 层主题楼层
+  // 127 层真实楼层：楼板/灯环/电梯标记批量绘制，主题循环使用。
   const decorator = new FloorDecorator(group);
+  const slabs = [], rings = [], markers = [];
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, height);
     const r = shanghaiRadiusAt(y) - 1.6;
-    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.34, 32), M.floor);
-    slab.position.set(cx, y - 0.17, cz);
-    slab.receiveShadow = true;
-    group.add(slab);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r - 0.35, 0.1, 6, 36), M.deckLight);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(cx, y + 0.05, cz);
-    group.add(ring);
-    box(2.6, 0.06, 2.6, M.cyan, elevator.x, y + 0.05, cz);
+    const theme = themeForRealFloor(n, total);
+    slabs.push({ x: cx, y: y - 0.17, z: cz, r, sy: 0.34, color: theme.main });
+    rings.push({ x: cx, y: y + 0.05, z: cz, r: r - 0.35, color: theme.accent });
+    markers.push({ x: elevator.x, y: y + 0.05, z: cz, sx: 2.6, sy: 0.06, sz: 2.6, color: 0x7ef0ff });
 
     const inner = Math.max(3.4, r - 2.8);
     decorateFloor({
       n, y,
       x0: cx - inner, x1: cx + inner, z0: cz - inner, z1: cz + inner,
-      elevator, decorator, addSolid, theme: themeForFloor(n),
+      elevator, decorator, addSolid, theme,
     });
   }
+  const slabCount = flushCurvedSlabs(group, slabs, rings, markers);
   const topR = shanghaiRadiusAt(height) - 0.5;
   const rail = new THREE.Mesh(new THREE.TorusGeometry(topR, 0.12, 6, 40), M.steel);
   rail.rotation.x = Math.PI / 2;
@@ -262,7 +261,7 @@ export function createShanghaiTower(scene, spec) {
   addSolid(cx - edge, cz - 0.2, cx + edge, cz + 0.2, height, RAIL_H);
   addSolid(cx - edge, cz - edge, cx - edge + 0.4, cz + edge, height, RAIL_H);
   addSolid(cx + edge - 0.4, cz - edge, cx + edge, cz + edge, height, RAIL_H);
-  const decorCount = decorator.flush();
+  const decorCount = decorator.flush() + slabCount;
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
@@ -277,7 +276,7 @@ export function createShanghaiTower(scene, spec) {
     height, totalFloors: total, deckY: height, railH: RAIL_H,
     observationY: SHANGHAI_OBSERVATION,
     floors: Array.from({ length: total }, (_, i) => i + 1),
-    floorThemes: FLOOR_THEMES.slice(1, total + 1),
+    floorThemes: themesForFloors(total),
     decorCount,
     floorY: (n) => floorHeight(n, total, height),
     elevator,

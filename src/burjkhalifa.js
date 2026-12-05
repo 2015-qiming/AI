@@ -3,12 +3,13 @@
 // 与其他展示地标相同的 20 层主题内饰 / 电梯面板。
 import * as THREE from 'three';
 import {
-  FLOOR_THEMES, themeForFloor, FloorDecorator, decorateFloor, floorHeight, labelTexture,
+  FLOOR_THEMES, themeForRealFloor, themesForFloors, flushCurvedSlabs,
+  FloorDecorator, decorateFloor, floorHeight, labelTexture,
 } from './landmarks.js';
 
 export const BURJ_HEIGHT = 828;
 export const BURJ_BODY_HEIGHT = 586;          // 混凝土 Y 形结构的顶部
-export const BURJ_FLOORS = 20;
+export const BURJ_FLOORS = 163;
 export const BURJ_OBSERVATION = 555;          // 148 层「At the Top SKY」观景层
 export const BURJ_LOWER_OBSERVATION = 456;    // 125 层「At the Top」观景层
 export const BURJ_NAME = '哈里发塔';
@@ -234,34 +235,41 @@ export function createBurjKhalifa(scene, spec) {
   buildStructure(group, cx, cz, M);
 
   // ---- 20 层 Y 形主题楼层
+  // 163 层真实楼层：Y 形翼板 / 核心筒 / 灯带全部批量绘制。
   const decorator = new FloorDecorator(group);
+  const slabs = [], rings = [], markers = [];
   for (let n = 1; n <= total; n++) {
     const y = floorHeight(n, total, BURJ_BODY_HEIGHT);
     const { len, width } = burjWingAt(y);
     const wingLen = Math.max(6, len - 1);
     const wingW = Math.max(4, width - 0.6);
+    const theme = themeForRealFloor(n, total);
     for (let i = 0; i < 3; i++) {
       const angle = (i / 3) * TAU;
-      group.add(wingMesh(wingW, 0.34, wingLen, M.floor, cx, cz, angle, y - 0.17));
-      const tip = wingMesh(wingW, 0.06, 0.28, M.deckLight, cx, cz, angle, y + 0.04);
-      tip.position.set(
-        cx + Math.sin(angle) * (wingLen - 0.15), y + 0.04,
-        cz + Math.cos(angle) * (wingLen - 0.15));
-      group.add(tip);
+      slabs.push({
+        x: cx + Math.sin(angle) * wingLen / 2, y: y - 0.17,
+        z: cz + Math.cos(angle) * wingLen / 2,
+        sx: wingW, sy: 0.34, sz: wingLen, ry: angle, color: theme.main,
+      });
+      markers.push({
+        x: cx + Math.sin(angle) * (wingLen - 0.15), y: y + 0.04,
+        z: cz + Math.cos(angle) * (wingLen - 0.15),
+        sx: wingW, sy: 0.06, sz: 0.28, ry: angle, color: theme.accent,
+      });
     }
     const coreR = Math.max(3.2, 9 - 5 * (y / BURJ_BODY_HEIGHT));
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(coreR, coreR, 0.34, 6), M.floor);
-    hub.position.set(cx, y - 0.17, cz);
-    group.add(hub);
-    box(2.4, 0.06, 2.4, M.cyan, elevator.x, y + 0.05, elevator.z);
+    slabs.push({ x: cx, y: y - 0.17, z: cz, r: coreR, sy: 0.34, color: theme.main });
+    markers.push({ x: elevator.x, y: y + 0.05, z: elevator.z,
+      sx: 2.4, sy: 0.06, sz: 2.4, color: 0x7ef0ff });
 
     const inner = Math.max(3.2, coreR - 1);
     decorateFloor({
       n, y,
       x0: cx - inner, x1: cx + inner, z0: cz - inner, z1: cz + inner,
-      elevator, decorator, addSolid, theme: themeForFloor(n),
+      elevator, decorator, addSolid, theme,
     });
   }
+  const slabCount = flushCurvedSlabs(group, slabs, rings, markers);
   const top = burjWingAt(BURJ_BODY_HEIGHT);
   const back = cz + top.len - 0.6;
   addSolid(cx - top.width / 2, back - 0.2, cx + top.width / 2, back + 0.2,
@@ -270,7 +278,7 @@ export function createBurjKhalifa(scene, spec) {
     BURJ_BODY_HEIGHT, RAIL_H);
   addSolid(cx + top.width / 2 - 0.3, cz, cx + top.width / 2, back,
     BURJ_BODY_HEIGHT, RAIL_H);
-  const decorCount = decorator.flush();
+  const decorCount = decorator.flush() + slabCount;
 
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
@@ -289,7 +297,7 @@ export function createBurjKhalifa(scene, spec) {
     totalFloors: total, deckY: BURJ_BODY_HEIGHT, railH: RAIL_H,
     observationY: BURJ_OBSERVATION, lowerObservationY: BURJ_LOWER_OBSERVATION,
     floors: Array.from({ length: total }, (_, i) => i + 1),
-    floorThemes: FLOOR_THEMES.slice(1, total + 1),
+    floorThemes: themesForFloors(total),
     decorCount,
     floorY: (n) => floorHeight(n, total, BURJ_BODY_HEIGHT),
     elevator,

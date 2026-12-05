@@ -59,7 +59,7 @@ const s = await ev(`(() => {
   return {
     exists: !!b, name: b?.name, height: b?.height, body: b?.bodyHeight,
     total: b?.totalFloors, deck: b?.deckY, obs: b?.observationY, lowObs: b?.lowerObservationY,
-    f1: b?.floorY(1), f10: b?.floorY(10), f20: b?.floorY(20),
+    f1: b?.floorY(1), fMid: b?.floorY(Math.floor((b?.totalFloors || 2) / 2)), fTop: b?.floorY(b?.totalFloors || 1),
     themes: b?.floorThemes?.length || 0,
     unique: new Set((b?.floorThemes || []).map(t => t.name)).size,
     kinds: new Set((b?.floorThemes || []).map(t => t.kind)).size,
@@ -83,9 +83,9 @@ check('1:1 height: 828 m total / 586 m Y-body',
   `height=${s.height} body=${s.body}`);
 check('observation decks at real heights', s.obs === 555 && s.lowObs === 456,
   `555 m / 456 m`);
-check('20 floors span the Y-shaped body',
-  s.total === 20 && Math.round(s.f1) === 29 && Math.round(s.f10) === 293 && Math.round(s.f20) === 586,
-  `f1=${Math.round(s.f1)} f10=${Math.round(s.f10)} f20=${Math.round(s.f20)}`);
+check('163 real floors span the Y-shaped body',
+  s.total === 163 && Math.round(s.f1) === 4 && Math.round(s.fMid) === 291 && Math.round(s.fTop) === 586,
+  `f1=${Math.round(s.f1)} fMid=${Math.round(s.fMid)} fTop=${Math.round(s.fTop)}`);
 check('26 spiral setbacks taper the three wings',
   s.taper.w0.len > s.taper.wm.len && s.taper.wm.len > s.taper.wt.len &&
   s.taper.w0.width > s.taper.wt.width,
@@ -96,7 +96,7 @@ check('other showpiece lists unchanged',
   JSON.stringify(s.counts));
 check('walk-in lobby, solids and unique themed furniture',
   s.lobby && s.solids > 10 && s.decor > 200 && s.instanced >= 1 &&
-  s.themes === 20 && s.unique === 20 && s.kinds >= 18,
+  s.themes === 163 && s.unique === 20 && s.kinds >= 18,
   `decor=${s.decor} kinds=${s.kinds}`);
 check('built downtown', Math.hypot(s.center.x, s.center.z) < 500,
   `${Math.round(Math.hypot(s.center.x, s.center.z))}m`);
@@ -139,22 +139,22 @@ const panel = await ev(`(() => {
   const btns = [...document.querySelectorAll('#floorGrid .floor-btn')].map(x => x.textContent);
   const out = { open: g.state.floorOpen,
     title: document.getElementById('floorTitle').textContent,
-    count: btns.length, f2: btns[2], f12: btns[12], f20: btns[20] };
+    count: btns.length, f2: btns[2], f12: btns[12], fTop: btns[btns.length - 1] };
   g.closeFloorPanel(false);
   return out;
 })()`);
-check('lift opens a 21-button themed floor panel',
-  panel.open && panel.count === 21 && panel.title.includes('哈里发塔'),
+check('lift opens one button per real floor',
+  panel.open && panel.count === 164 && panel.title.includes('哈里发塔'),
   `${panel.title}`);
 check('panel shows real floor heights + themes',
   panel.f2.includes('中餐厅') && panel.f12.includes('酒店客房') &&
-  panel.f20.includes('586') && panel.f20.includes('顶层观景台'),
-  `${panel.f20}`);
+  panel.fTop.includes('586') && panel.fTop.includes('顶层观景台'),
+  `${panel.fTop}`);
 
 const stayed = await ev(`(async () => {
   const g = window.__GAME__; const b = g.burjKhalifa;
-  g.openFloorPanel(b); g.goToFloor(20);
-  const out = { y: g.player.position.y, want: b.floorY(20), idx: g.state.floorIndex,
+  g.openFloorPanel(b); g.goToFloor(b.totalFloors);
+  const out = { y: g.player.position.y, want: b.floorY(b.totalFloors), idx: g.state.floorIndex,
     interior: g.state.interior === b, closed: !g.state.floorOpen };
   await new Promise(r => setTimeout(r, 700));
   out.after = g.player.position.y;
@@ -162,8 +162,8 @@ const stayed = await ev(`(async () => {
   out.lobby = g.player.position.y;
   return out;
 })()`);
-check('goToFloor(20) teleports to the 586 m top floor',
-  Math.abs(stayed.y - stayed.want) < 0.001 && stayed.idx === 20 &&
+check('goToFloor(top) teleports to the 586 m top floor',
+  Math.abs(stayed.y - stayed.want) < 0.001 && stayed.idx === 163 &&
   stayed.interior && stayed.closed, `y=${stayed.y}`);
 check('top floor has no fall-through', Math.abs(stayed.after - stayed.want) < 1,
   `after=${stayed.after}`);

@@ -44,6 +44,44 @@ export const FLOOR_THEMES = [
 // 索引 0 是临街大堂；1..20 层对应条目 1..20。
 export const themeForFloor = (n) => FLOOR_THEMES[Math.max(1, Math.min(FLOOR_THEMES.length - 1, n))];
 
+// 真实楼层（最高上百层）循环使用 20 套主题，顶层固定为观景台。
+export const themeForRealFloor = (n, total) =>
+  n >= total ? FLOOR_THEMES[FLOOR_THEMES.length - 1]
+    : FLOOR_THEMES[((n - 1) % (FLOOR_THEMES.length - 1)) + 1];
+export const themesForFloors = (total) =>
+  Array.from({ length: total }, (_, i) => themeForRealFloor(i + 1, total));
+
+// 圆形楼板 / 灯环 / 电梯标记批量绘制：上百层也只占三个绘制调用。
+export function flushCurvedSlabs(group, slabs, rings, markers) {
+  const batches = [
+    [slabs, new THREE.CylinderGeometry(1, 1, 1, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.16 })],
+    [rings, new THREE.TorusGeometry(1, 0.006, 6, 24).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })],
+    [markers, new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })],
+  ];
+  let count = 0;
+  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  for (const [items, geometry, material] of batches) {
+    if (!items.length) continue;
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+    items.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, b.ry ?? 0, 0);
+      dummy.scale.set(b.sx ?? b.r ?? 1, b.sy ?? 1, b.sz ?? b.r ?? 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, color.setHex(b.color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+    count += items.length;
+  }
+  return count;
+}
+
 // 整座塔的家具用两个 InstancedMesh 绘制（实体 +
 // 发光部分）。即使 20 层各自布置，在手机上也很便宜：
 // 每件陈设不增加绘制调用，且共用一个单位盒体几何体。

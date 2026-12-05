@@ -63,8 +63,9 @@ const s = await ev(`(() => {
     total: it.totalFloors,
     deck: it.deckY,
     obs: it.observationY,
-    f1: it.floorY(1), f10: it.floorY(10), f20: it.floorY(20),
+    f1: it.floorY(1), fMid: it.floorY(Math.floor(it.totalFloors / 2)), fTop: it.floorY(it.totalFloors),
     themes: it.floorThemes?.length || 0,
+    floorTopTheme: it.floorThemes?.[it.floorThemes.length - 1]?.name,
     unique: new Set((it.floorThemes || []).map(t => t.name)).size,
     kinds: new Set((it.floorThemes || []).map(t => t.kind)).size,
     decor: it.decorCount || 0,
@@ -99,11 +100,11 @@ check('1:1 height: 632 m tower / 468 m pearl (350 m body)',
   `sh=${s.sh.height} pe=${s.pe.height}/${s.pe.body}`);
 check('observation decks at real heights', s.sh.obs === 546 && s.pe.obs === 263,
   `sh=${s.sh.obs} pe=${s.pe.obs}`);
-check('20 floors span the full body',
-  s.sh.total === 20 && s.pe.total === 20 &&
-  Math.round(s.sh.f10) === 316 && Math.round(s.pe.f10) === 175 &&
-  Math.round(s.sh.f20) === 632 && Math.round(s.pe.f20) === 350,
-  `sh f10=${Math.round(s.sh.f10)} f20=${Math.round(s.sh.f20)} · pe f10=${Math.round(s.pe.f10)} f20=${Math.round(s.pe.f20)}`);
+check('real floors (127 / 114) span the full body',
+  s.sh.total === 127 && s.pe.total === 114 &&
+  Math.round(s.sh.fMid) === 314 && Math.round(s.pe.fMid) === 175 &&
+  Math.round(s.sh.fTop) === 632 && Math.round(s.pe.fTop) === 350,
+  `sh fMid=${Math.round(s.sh.fMid)} fTop=${Math.round(s.sh.fTop)} · pe fMid=${Math.round(s.pe.fMid)} fTop=${Math.round(s.pe.fTop)}`);
 check('twisting silhouette tapers with height', s.shR0 > s.shRmid && s.shRmid > s.shRtop,
   `${s.shR0.toFixed(1)} → ${s.shRmid.toFixed(1)} → ${s.shRtop.toFixed(1)}`);
 check('pearl swells at the 263 m sphere', s.peRobs > s.peR0 && s.peR0 > s.peRtop,
@@ -112,10 +113,11 @@ check('walk-in lobbies, solids and themed furniture present',
   s.sh.lobby && s.pe.lobby && s.sh.solids > 10 && s.pe.solids > 10 &&
   s.sh.decor > 200 && s.pe.decor > 200 && s.sh.instanced >= 1 && s.pe.instanced >= 1,
   `decor=${s.sh.decor}/${s.pe.decor}`);
-check('each of the 20 floors has a unique theme',
-  s.sh.themes === 20 && s.pe.themes === 20 && s.sh.unique === 20 && s.pe.unique === 20 &&
-  s.sh.kinds >= 18 && s.pe.kinds >= 18,
-  `kinds=${s.sh.kinds}/${s.pe.kinds}`);
+check('20 themes cycle across all real floors, top is observation',
+  s.sh.themes === 127 && s.pe.themes === 114 && s.sh.unique === 20 && s.pe.unique === 20 &&
+  s.sh.kinds >= 18 && s.pe.kinds >= 18 &&
+  s.sh.floorTopTheme === '顶层观景台' && s.pe.floorTopTheme === '顶层观景台',
+  `themes=${s.sh.themes}/${s.pe.themes} kinds=${s.sh.kinds}/${s.pe.kinds}`);
 check('built in the downtown area',
   Math.hypot(s.sh.cx, s.sh.cz) < 500 && Math.hypot(s.pe.cx, s.pe.cz) < 500,
   `${Math.round(Math.hypot(s.sh.cx, s.sh.cz))}m / ${Math.round(Math.hypot(s.pe.cx, s.pe.cz))}m`);
@@ -145,28 +147,28 @@ const panels = await ev(`(() => {
     const b = [...document.querySelectorAll('#floorGrid .floor-btn')].map(x => x.textContent);
     out[k] = { open: g.state.floorOpen,
       title: document.getElementById('floorTitle').textContent,
-      count: b.length, f2: b[2], f12: b[12], f20: b[20] };
+      count: b.length, f2: b[2], f12: b[12], fTop: b[b.length - 1] };
     g.closeFloorPanel(false);
   }
   return out;
 })()`);
-check('both lifts open a 21-button themed floor panel',
-  panels.sh.open && panels.pe.open && panels.sh.count === 21 && panels.pe.count === 21 &&
+check('both lifts open one button per real floor',
+  panels.sh.open && panels.pe.open && panels.sh.count === 128 && panels.pe.count === 115 &&
   panels.sh.title.includes('上海中心大厦') && panels.pe.title.includes('东方明珠'),
   `${panels.sh.title} / ${panels.pe.title}`);
 check('floor buttons show height + theme name',
   panels.sh.f2.includes('中餐厅') && panels.sh.f12.includes('酒店客房') &&
-  panels.sh.f20.includes('632') && panels.sh.f20.includes('顶层观景台') &&
+  panels.sh.fTop.includes('632') && panels.sh.fTop.includes('顶层观景台') &&
   panels.pe.f2.includes('中餐厅') && panels.pe.f12.includes('酒店客房') &&
-  panels.pe.f20.includes('350') && panels.pe.f20.includes('顶层观景台'),
-  `sh:${panels.sh.f20} | pe:${panels.pe.f20}`);
+  panels.pe.fTop.includes('350') && panels.pe.fTop.includes('顶层观景台'),
+  `sh:${panels.sh.fTop} | pe:${panels.pe.fTop}`);
 
 // ------------------------------------------------------- 3. 传送与落地
 const stayed = await ev(`(async () => {
   const g = window.__GAME__; const out = {};
   for (const [k, it] of [['sh', g.shanghaiTower], ['pe', g.orientalPearl]]) {
-    g.openFloorPanel(it); g.goToFloor(20);
-    out[k] = { y: g.player.position.y, want: it.floorY(20), idx: g.state.floorIndex,
+    g.openFloorPanel(it); g.goToFloor(it.totalFloors);
+    out[k] = { y: g.player.position.y, want: it.floorY(it.totalFloors), idx: g.state.floorIndex,
       interior: g.state.interior === it, closed: !g.state.floorOpen };
     await new Promise(r => setTimeout(r, 650));
     out[k].after = g.player.position.y;
@@ -177,7 +179,7 @@ const stayed = await ev(`(async () => {
 })()`);
 for (const k of ['sh', 'pe']) {
   check(`${k === 'sh' ? '上海中心大厦' : '东方明珠'} teleports to its top floor`,
-    Math.abs(stayed[k].y - stayed[k].want) < 0.001 && stayed[k].idx === 20 &&
+    Math.abs(stayed[k].y - stayed[k].want) < 0.001 && stayed[k].idx === (k === 'sh' ? 127 : 114) &&
     stayed[k].interior && stayed[k].closed,
     `y=${stayed[k].y}`);
   check(`${k === 'sh' ? '上海中心大厦' : '东方明珠'} deck has no fall-through`,
