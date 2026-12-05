@@ -483,6 +483,7 @@ export async function boot() {
     addCash: (v) => { state.cash += v; },
     onMessage: (msg) => hud.toast(msg, 'gold', 3200),
     onNavigate: (place) => { startNav(place); },
+    nav, // AI 司机沿真实道路图寻路，不穿过建筑
   });
   // 目的地取导航里真正可驾车到达的地点（市中心、两座机场、山后城、各地标）。
   taxiSystem.setDestinations(nav.places
@@ -568,6 +569,14 @@ export async function boot() {
     ['wtc', '世贸中心站', oneWTC],
     ['kingdom', '国王塔站', kingdomTower],
     ['eiffel', '埃菲尔铁塔站', eiffelTower],
+    // 机场站紧邻航班售票柜台（柜台在 x=-150 / -130、跑道南侧 34 米），
+    // 坐地铁到机场后走几步就能买机票，实现地铁与航班衔接。
+    ['airport_main', '主城机场站', {
+      name: '主城机场 · 航站楼', door: { x: -175, z: WORLD.airfield1Z + 34 },
+    }],
+    ['airport_satellite', '山后城机场站', {
+      name: '山后城机场 · 航站楼', door: { x: -155, z: WORLD.airfield2.z + 34 },
+    }],
   ].filter((entry) => entry[2]).map(([id, name, tower]) => ({
     id, name, towerName: tower.name,
     x: tower.door.x, z: tower.door.z + 14, doorZ: tower.door.z,
@@ -600,6 +609,13 @@ export async function boot() {
       state.currentCar.isAI = false;
       state.mode = 'foot';
       state.currentCar = null;
+      player.group.visible = true;
+    } else if (state.mode === 'taxi_ride') {
+      // 打车被捕：行程取消，不收车费，车辆恢复空闲
+      taxiSystem.cancelRide('被警方拦截');
+      state.mode = 'foot';
+      state.currentCar = null;
+      state.viewMode = 'third';
       player.group.visible = true;
     } else if (state.mode === 'subway') {
       // 地铁上的玩家被捕：结束行程，送回起点
@@ -1198,12 +1214,16 @@ export async function boot() {
     el('vehLabel').textContent = flying ? state.currentCar.name : (vehicle && vehicle.isTaxi ? 'TAXI' : 'VOLT GT');
     el('altVal').textContent = flying ? `ALT ${Math.round(state.currentCar.altitude)} M` : '';
     el('speedo').classList.toggle('show', !!vehicle);
-    // 出租车计价器：载客时一直显示实时里程与车费
+    // 出租车计价器：自己拉客赚钱 / 坐 AI 司机打车花钱，都显示实时里程与费用
     const fare = taxiSystem.activeFare;
-    el('taxiMeter').classList.toggle('show', !!fare);
+    const ride = taxiSystem.activeRide;
+    el('taxiMeter').classList.toggle('show', !!fare || !!ride);
     if (fare) {
-      el('taxiFare').textContent = `$${Math.ceil(fare.fare)}`;
-      el('taxiSub').textContent = `${fare.distanceKm.toFixed(2)} km → ${fare.customer.destination.name}`;
+      el('taxiFare').textContent = `+$${Math.ceil(fare.fare)}`;
+      el('taxiSub').textContent = `拉客 ${fare.distanceKm.toFixed(2)} km → ${fare.customer.destination.name}`;
+    } else if (ride) {
+      el('taxiFare').textContent = `-$${Math.ceil(ride.fare)}`;
+      el('taxiSub').textContent = `打车 ${ride.distanceKm.toFixed(2)} km → ${ride.destination.name}`;
     }
     document.body.classList.toggle('flying', flying);
 
@@ -1510,6 +1530,77 @@ export async function boot() {
   state.buyMetroTicket = buyMetroTicket;
   state.ascendFromSubwayPlatform = ascendFromSubwayPlatform;
 
+  // ------------------------------------------------------------------ 打车（AI 司机）
+  // 路边按 E 叫车 → 选目的地 → 最近空闲出租车驶来 → 按 F 上车 →
+  // AI 司机沿道路图送客 → 到站按 F 下车付费。
+  const ridePanel = el('ridePanel');
+  const rideTitle = el('rideTitle');
+  const rideSub = el('rideSub');
+  const rideGrid = el('rideGrid');
+  let rideOpen = false;
+
+  function openRidePanel() {
+    if (state.mode !== 'foot' || state.sleeping) return false;
+    if (state.subwayStationId) { hud.toast('请先乘电梯返回地面再叫车', 'bad'); return false; }
+    rideOpen = true;
+    rideTitle.textContent = 'TAXI · 叫车';
+    renderRidePlaces();
+    ridePanel.classList.add('show');
+    input.down.clear();
+    if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
+    return true;
+  }
+
+  function renderRidePlaces() {
+    rideSub.textContent = `余额 $${state.cash} · 起步价 $${FARE.base} + $${FARE.perKm}/km · AI 司机驾驶`;
+    rideGrid.innerHTML = '';
+    const places = nav.places.filter((p) => p.weight >= 80 || p.weight === 16).slice(0, 14);
+    for (const dest of places) {
+      const b = document.createElement('button');
+      b.className = 'ticket-btn metro-btn';
+      const left = document.createElement('div');
+      const route = document.createElement('div');
+      route.className = 'route';
+      route.textContent = `→ ${dest.name}`;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const km = Math.hypot(dest.x - player.position.x, dest.z - player.position.z) / 1000;
+      meta.textContent = `约 ${km.toFixed(1)} km · 预估 $${Math.ceil(FARE.base + FARE.perKm * km)}`;
+      left.append(route, meta);
+      const price = document.createElement('div');
+      price.className = 'price';
+      price.textContent = '叫车';
+      b.append(left, price);
+      b.addEventListener('click', () => callRideTo(dest));
+      rideGrid.appendChild(b);
+    }
+  }
+
+  function callRideTo(dest) {
+    const res = taxiSystem.callTaxi(player.position, dest);
+    if (!res.ok) { hud.toast(res.reason, 'bad', 2800); return res; }
+    closeRidePanel(false);
+    window.__TAXI_CALLS__ = (window.__TAXI_CALLS__ || 0) + 1;
+    hud.toast(`已叫车 · ${res.taxi.name} 正在驶来 · 到车旁按 F 上车`, 'good', 4200);
+    return res;
+  }
+
+  function closeRidePanel(relock = true) {
+    if (!rideOpen) return;
+    rideOpen = false;
+    ridePanel.classList.remove('show');
+    input.down.clear();
+    if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const req = renderer.domElement.requestPointerLock();
+        if (req && typeof req.catch === 'function') req.catch(() => {});
+      } catch (_) { /* 忽略 */ }
+    }
+  }
+  state.openRidePanel = openRidePanel;
+  state.closeRidePanel = closeRidePanel;
+  state.callRideTo = callRideTo;
+
   // ------------------------------------------------------------------ 进出
   // 乘坐市中心高楼电梯，在一层大堂与楼顶观景台之间往返。
   // 888 米地标则打开楼层选择面板。
@@ -1556,6 +1647,22 @@ export async function boot() {
   state.taxiAction = tryTaxiAction;
 
   function tryToggleVehicle() {
+    // 打车：坐 AI 司机开的车，到站前不能跳车，到站后按 F 下车付费
+    if (state.mode === 'taxi_ride') {
+      const res = taxiSystem.finishRide();
+      if (!res.ok) { hud.toast(res.reason, 'bad', 2400); return; }
+      const car = state.currentCar;
+      const dp = car.doorPosition(new THREE.Vector3());
+      player.position.set(dp.x, 0, dp.z);
+      player.velocity.set(0, 0, 0);
+      player.group.visible = true;
+      state.mode = 'foot';
+      state.currentCar = null;
+      state.viewMode = 'third';
+      window.__TAXI_RIDE_PAID__ = (window.__TAXI_RIDE_PAID__ || 0) + res.paid;
+      hud.toast(`已下车 · 车费 $${res.paid} · 余额 $${state.cash}`, 'good', 3600);
+      return;
+    }
     // 地铁：行驶中不能跳车，到达目的站后从站台出站
     if (state.mode === 'subway') {
       const train = subwaySystem.activeTrain;
@@ -1703,6 +1810,22 @@ export async function boot() {
         : 'W 油门 · ↑ 抬轮 · A/D 滚转 · 空格刹车 · V 座舱', 'gold', 5200);
       return;
     }
+    // 已叫的出租车停在身边：按 F 上车，交给 AI 司机
+    const waitingTaxi = taxiSystem.rideNear(player.position, 14);
+    if (waitingTaxi) {
+      const res = taxiSystem.boardRide(waitingTaxi);
+      if (!res.ok) { hud.toast(res.reason, 'bad', 2400); return; }
+      state.mode = 'taxi_ride';
+      state.currentCar = waitingTaxi;
+      player.group.visible = false;
+      player.velocity.set(0, 0, 0);
+      state.yaw = waitingTaxi.yaw + Math.PI;
+      state.viewMode = 'third';
+      state.distance = 10;
+      hud.toast(`已上车 · AI 司机前往「${res.destination.name}」· 按 V 切换视角`, 'gold', 4200);
+      window.__TAXI_BOARDED__ = (window.__TAXI_BOARDED__ || 0) + 1;
+      return;
+    }
     // 找最近的可进入车辆（警车追捕时不可上）
     let best = null, bestD = 4.2;
     for (const c of cars) {
@@ -1842,6 +1965,11 @@ export async function boot() {
 
   // ------------------------------------------------------------------ 输入事件
   function toggleView() {
+    if (state.mode === 'taxi_ride') {
+      state.viewMode = state.viewMode === 'first' ? 'third' : 'first';
+      hud.toast(state.viewMode === 'first' ? '车内视角' : '追尾视角');
+      return;
+    }
     if (state.mode === 'flying') {
       state.viewMode = state.viewMode === 'first' ? 'third' : 'first';
       hud.toast(state.viewMode === 'first' ? '座舱视角' : '追尾视角');
@@ -1877,6 +2005,11 @@ export async function boot() {
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
   window.addEventListener('keydown', (e) => {
+    // 打车目的地面板：Esc 关闭（打开时屏蔽其它按键）
+    if (rideOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); closeRidePanel(); }
+      return;
+    }
     // 地铁购票面板：Esc 关闭（打开时屏蔽其它按键）
     if (metroOpen) {
       if (e.code === 'Escape') { e.preventDefault(); closeMetroPanel(); }
@@ -1903,6 +2036,7 @@ export async function boot() {
     // 文本框获得焦点时，输入绝不能驱动角色。
     if (state.chatOpen || state.navOpen) return;
     if (e.code === 'KeyN') { openNav(); return; }
+    if (e.code === 'KeyT') { if (state.started) openRidePanel(); return; }
     if (e.code === 'Escape' && nav.active) { cancelNav(); return; }
     if (e.code === 'Enter' || e.code === 'NumpadEnter') { openChat(); return; }
     if (e.code === 'KeyF') { if (state.started) tryToggleVehicle(); }
@@ -2488,10 +2622,11 @@ export async function boot() {
         }
       } else {
         const car = state.currentCar;
-        car.update(dt, input, state.yaw);
+        // 打车时车辆物理由 taxiSystem 统一驱动（AI 司机），避免重复更新
+        if (state.mode !== 'taxi_ride') car.update(dt, input, state.yaw);
         // 驾驶舱视角：指引偏航保持与车辆真实朝向绑定
         // （nav.update 把屏幕前方视为 -state.yaw）。
-        if (state.viewMode === 'first') state.yaw = car.yaw + Math.PI;
+        if (state.viewMode === 'first' || state.mode === 'taxi_ride') state.yaw = car.yaw + Math.PI;
         // 玩家跟随车辆（隐藏）
         player.position.set(car.position.x, 0, car.position.z);
         player.yaw = car.yaw;
@@ -2569,6 +2704,8 @@ export async function boot() {
           if (npc) {
             const t = npc.talk();
             hud.toast(`${t.name}（${t.role}）：${t.line}`, 'gold');
+          } else {
+            openRidePanel(); // 路边无其它交互时按 E 叫出租车
           }
         }
       }
@@ -2671,6 +2808,20 @@ export async function boot() {
           } else {
             camera.position.set(train.position.x - fx * 8.5, train.position.y + 2.8, train.position.z - fz * 8.5);
             camera.lookAt(train.position.x + fx * 4, train.position.y + 1.6, train.position.z + fz * 4);
+          }
+        }
+      } else if (state.mode === 'taxi_ride') {
+        // 打车：AI 司机驾驶玩家乘坐的出租车，第一人称坐在车里，第三人称跟车
+        hideViewmodel();
+        const car = state.currentCar;
+        if (car) {
+          const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+          if (state.viewMode === 'first') {
+            camera.position.set(car.position.x - fx * 0.5, 1.95, car.position.z - fz * 0.5);
+            camera.rotation.set(-state.pitch, state.yaw + state.lookOffset, 0, 'YXZ');
+          } else {
+            camera.position.set(car.position.x - fx * 10, 5.0, car.position.z - fz * 10);
+            camera.lookAt(car.position.x + fx * 3, 1.4, car.position.z + fz * 3);
           }
         }
       } else if (fp) {
@@ -2788,6 +2939,12 @@ export async function boot() {
           ? `<kbd>W</kbd> 拉总距 <kbd>S</kbd> 压总距 <kbd>↑↓</kbd> 前后飞 <kbd>A/D</kbd> 左右平移 <kbd>←→</kbd> 转向 <kbd>V</kbd> 座舱`
           : `<kbd>W</kbd> 油门 <kbd>S</kbd> 收油 <kbd>↑</kbd> 抬轮 <kbd>↓</kbd> 压头 <kbd>A/D</kbd> 滚转 <kbd>空格</kbd> 刹车 <kbd>V</kbd> 座舱`;
         setPrompt(`${controls}${p.onGround ? '' : ` · ALT ${Math.round(p.altitude)}M`}<br><kbd>F</kbd> ${p.onGround ? '下机' : '落地后才能下机'}`);
+      } else if (state.mode === 'taxi_ride') {
+        const ride = taxiSystem.activeRide;
+        const trip = state.currentCar && state.currentCar.aiTrip;
+        const phase = trip ? trip.phase : '';
+        const label = { pickup: '正在驶来接你', waiting: '等待上车', onboard: 'AI 司机驾驶中', arrived: '已到站' }[phase] || phase;
+        setPrompt(`TAXI · ${label} → ${ride ? ride.destination.name : ''}<br>${ride ? `${ride.distanceKm.toFixed(2)} km / $${Math.ceil(ride.fare)}` : ''} · <kbd>F</kbd> ${phase === 'arrived' ? '下车付款' : '行驶中，不能下车'} · <kbd>V</kbd> 视角`);
       } else if (state.mode === 'driving' && state.currentCar && state.currentCar.isTaxi) {
         const fare = taxiSystem.activeFare;
         const nearCustomer = !fare && taxiSystem.customerNear(state.currentCar.position, 12);
@@ -2852,10 +3009,15 @@ export async function boot() {
             const limit = c.isPlane ? 7.5 : 4.2;
             if (d < limit && d < bd) { bd = d; near = c; }
           }
-          if (near && rt && rt.type === 'car') {
-            setPrompt(near.isPlane ? `<kbd>F</kbd> 登机 · ${near.name}` : '<kbd>F</kbd> 上车 · <kbd>R</kbd> 劫车');
+          const waitingTaxi = taxiSystem.rideNear(player.position, 14);
+          if (waitingTaxi && waitingTaxi.aiTrip) {
+            setPrompt(`<kbd>F</kbd> 上车 · AI 司机已到 · 前往「${waitingTaxi.aiTrip.destination.name}」`);
+          } else if (near && rt && rt.type === 'car') {
+            setPrompt(near.isPlane ? `<kbd>F</kbd> 登机 · ${near.name}` : '<kbd>F</kbd> 上车 · <kbd>E</kbd> 叫车 · <kbd>R</kbd> 劫车');
+          } else if (near) {
+            setPrompt(near.isPlane ? `<kbd>F</kbd> 登机 · ${near.name}` : '<kbd>F</kbd> 自己开车 · <kbd>E</kbd> 叫出租车');
           } else {
-            setPrompt(near ? (near.isPlane ? `<kbd>F</kbd> 登机 · ${near.name}` : '<kbd>F</kbd> 上车') : '');
+            setPrompt('<kbd>E</kbd> 叫出租车（AI 司机）');
           }
         }
       }
@@ -2943,7 +3105,7 @@ export async function boot() {
     flightSystem, ROUTES, openTicketPanel, closeTicketPanel, buyTicket,
     subwaySystem, SUBWAY_LINES, SUBWAY_LEVEL, PLATFORM_FLOOR_Y,
     openMetroPanel, closeMetroPanel, buyMetroTicket,
-    taxiSystem, FARE, tryTaxiAction,
+    taxiSystem, FARE, tryTaxiAction, openRidePanel, closeRidePanel, callRideTo,
     cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,

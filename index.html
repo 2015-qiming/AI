@@ -326,6 +326,23 @@
   .metro-btn:hover { background: rgba(79,225,255,.2); }
   #metroPanel .nav-hint { margin-top: 12px; text-align: center; }
 
+  /* ------ 打车目的地面板（叫 AI 司机出租车） ------ */
+  #ridePanel {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(560px, 92vw); padding: 18px 20px 16px; display: none;
+    background: rgba(6,11,20,.95); border: 1px solid rgba(255,209,102,.6); border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.75); backdrop-filter: blur(12px);
+    pointer-events: auto; z-index: 48;
+  }
+  #ridePanel.show { display: block; }
+  #ridePanel h3 { margin: 0 0 3px; font-size: 18px; letter-spacing: 3px; color: #ffd166; }
+  #ridePanel .fsub { color: #7190a8; font-size: 11px; letter-spacing: 1px; margin-bottom: 14px; }
+  #rideGrid { display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; }
+  .ride-btn .route { color: #ffd166; }
+  .ride-btn .price { color: #ffd166; }
+  .ride-btn:hover { background: rgba(255,209,102,.16); border-color: #ffd166; }
+  #ridePanel .nav-hint { margin-top: 12px; text-align: center; }
+
   /* ---------- help panel ---------- */
   #help {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -621,6 +638,13 @@
       <div class="nav-hint">点击站点购票 · 自动下到 B1 地下站台 · 按 F 上车 · Esc 关闭</div>
     </div>
 
+    <div id="ridePanel">
+      <h3 id="rideTitle">TAXI · 叫车</h3>
+      <div class="fsub" id="rideSub">选择目的地 · 最近出租车驶来 · AI 司机送达</div>
+      <div id="rideGrid"></div>
+      <div class="nav-hint">点击目的地叫车 · 车到后按 F 上车 · 到站按 F 下车付款 · Esc 关闭</div>
+    </div>
+
     <div id="netStatus">○ 连接中…</div>
     <div id="chat">
       <div id="chatLog"></div>
@@ -639,6 +663,7 @@
         <div class="row"><span>机场售票柜台买机票（主城↔山后城）</span><span><kbd>E</kbd></span></div>
         <div class="row"><span>地下地铁站买票 / 下到 B1 站台 / 上车 / 出站回地面</span><span><kbd>E</kbd> <kbd>F</kbd></span></div>
         <div class="row"><span>出租车：路边停车接客 / 到目的地收款（按里程赚钱）</span><span><kbd>E</kbd></span></div>
+        <div class="row"><span>坐出租：叫 AI 司机 / 选目的地 / 上车 / 到站下车付款</span><span><kbd>T</kbd> <kbd>E</kbd> <kbd>F</kbd></span></div>
         <div class="row"><span>飞机：油门 / 收油</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
         <div class="row"><span>飞机：抬轮 / 压头</span><span><kbd>↑</kbd><kbd>↓</kbd></span></div>
         <div class="row"><span>飞机：滚转 / 刹车</span><span><kbd>A</kbd><kbd>D</kbd><kbd>空格</kbd></span></div>

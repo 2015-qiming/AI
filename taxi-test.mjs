@@ -151,6 +151,85 @@ const respawn = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSy
 check('AI 乘客途中闲聊且新的乘客会补充到路边', respawn.chats > 0 && respawn.after >= 1,
   JSON.stringify(respawn));
 
+// ---- 玩家坐出租（AI 司机）
+const rideInit = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  s.activeFare = null;
+  for (const t of s.taxis) { t.aiTrip = null; t.isAI = false; t.occupied = false; }
+  g.state.cash = 600; g.state.mode = 'foot'; g.state.currentCar = null;
+  const from = { x: 0, z: 0 };
+  g.player.position.set(from.x, 0, from.z);
+  const dest = s.destinations.find(p => p.name.includes('机场')) || s.destinations[0];
+  const res = s.callTaxi(from, dest);
+  return { ok:res.ok, reason:res.reason, phase:res.taxi && res.taxi.aiTrip.phase,
+    isAI:res.taxi && res.taxi.isAI, route:res.taxi && res.taxi.aiTrip.route.length,
+    dest:dest.name, hasNav:!!s.nav, panel:!!document.getElementById('ridePanel') }; })()`);
+check('叫车派单给最近空闲出租车并规划道路路线', rideInit.ok && rideInit.phase === 'pickup' &&
+  rideInit.isAI && rideInit.route > 2 && rideInit.hasNav && rideInit.panel, JSON.stringify(rideInit));
+
+const rideArrive = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  const t = s.taxis.find(x => x.aiTrip);
+  for (let i = 0; i < 2000 && t.aiTrip.phase === 'pickup'; i++) s.update(0.05);
+  const d = Math.hypot(t.position.x - g.player.position.x, t.position.z - g.player.position.z);
+  return { phase:t.aiTrip.phase, dist:+d.toFixed(1), speed:+Math.abs(t.speed||0).toFixed(2) }; })()`);
+check('AI 司机自动驾驶到玩家身边停稳', rideArrive.phase === 'waiting' && rideArrive.dist < 14,
+  JSON.stringify(rideArrive));
+
+const rideBoard = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  const t = s.taxis.find(x => x.aiTrip && x.aiTrip.phase === 'waiting');
+  g.player.position.set(t.position.x, 0, t.position.z);
+  const before = g.state.cash;
+  g.state.toggleVehicle();
+  return { mode:g.state.mode, phase:t.aiTrip.phase, active:!!s.activeRide,
+    dest:s.activeRide && s.activeRide.destination.name,
+    before, cash:g.state.cash, visible:g.player.group.visible }; })()`);
+check('车到身边按 F 上车，交给 AI 司机并开始计费', rideBoard.mode === 'taxi_ride' &&
+  rideBoard.phase === 'onboard' && rideBoard.active && rideBoard.cash === rideBoard.before &&
+  !rideBoard.visible, JSON.stringify(rideBoard));
+
+const rideNoBail = await ev(`(() => { const g = window.__GAME__;
+  const before = g.state.cash; g.state.toggleVehicle();
+  return { mode:g.state.mode, cash:g.state.cash, before, active:!!g.taxiSystem.activeRide }; })()`);
+check('AI 司机行驶中按 F 不能跳车', rideNoBail.mode === 'taxi_ride' &&
+  rideNoBail.cash === rideNoBail.before && rideNoBail.active, JSON.stringify(rideNoBail));
+
+const rideDeliver = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  const r = s.activeRide, t = r.taxi, dest = r.destination;
+  // 模拟最后一段路：放到目的地 42 米外，让 AI 司机自己开进去停稳
+  t.position.set(dest.x + 30, 0, dest.z + 30); t.yaw = Math.PI;
+  t.speed = 0; t.velocity.set(0, 0, 0);
+  t.group.position.copy(t.position); t.group.rotation.y = t.yaw;
+  r.last.copy(t.position); t.aiTrip.lastX = t.position.x; t.aiTrip.lastZ = t.position.z;
+  for (let i = 0; i < 600 && t.aiTrip.phase === 'onboard'; i++) s.update(0.05);
+  return { phase:t.aiTrip.phase, km:+r.distanceKm.toFixed(3), fare:Math.ceil(r.fare),
+    d:+Math.hypot(t.position.x - dest.x, t.position.z - dest.z).toFixed(1) }; })()`);
+check('AI 司机送达目的地并自动停稳', rideDeliver.phase === 'arrived' && rideDeliver.d < 22,
+  JSON.stringify(rideDeliver));
+
+const ridePaid = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  const before = g.state.cash; const expect = Math.ceil(s.activeRide.fare);
+  g.state.toggleVehicle();
+  return { mode:g.state.mode, before, after:g.state.cash, expect,
+    spent:s.spent, rides:s.rideTrips, active:!!s.activeRide, nonNeg:g.state.cash >= 0 }; })()`);
+check('到站按 F 下车并按里程扣款', ridePaid.mode === 'foot' &&
+  ridePaid.before - ridePaid.after === Math.min(ridePaid.expect, ridePaid.before) &&
+  ridePaid.rides >= 1 && ridePaid.spent > 0 && !ridePaid.active && ridePaid.nonNeg,
+  JSON.stringify(ridePaid));
+
+const broke = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSystem;
+  g.state.cash = 1; const res = s.callTaxi({ x:0, z:0 }, s.destinations[0]);
+  return { ok:res.ok, reason:res.reason, cash:g.state.cash }; })()`);
+check('余额不足时拒绝叫车', !broke.ok && broke.cash === 1, JSON.stringify(broke));
+
+const ridePanelUI = await ev(`(() => { const g = window.__GAME__;
+  g.state.cash = 200; const opened = g.openRidePanel();
+  const p = document.getElementById('ridePanel');
+  const shown = p.classList.contains('show');
+  const items = document.getElementById('rideGrid').children.length;
+  g.closeRidePanel();
+  return { opened, shown, items, closed:!p.classList.contains('show') }; })()`);
+check('T/E 打开打车目的地面板并可关闭', ridePanelUI.opened && ridePanelUI.shown &&
+  ridePanelUI.items > 0 && ridePanelUI.closed, JSON.stringify(ridePanelUI));
+
 check('无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `FAILED ${failures}`}`);

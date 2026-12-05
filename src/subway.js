@@ -1,8 +1,9 @@
-// 地下地铁系统：以高楼为站点的城市轨道交通。
+// 地下地铁系统：以高楼与机场为站点的城市轨道交通。
 //
-// 玩法与航班一致：在高楼门口的地面站厅按 E 买票 → 乘电梯下到 -16 米地下站台 →
-// 在站台按 F 上车 → AI 司机驾驶列车在地下隧道中行驶，中途每逢高楼站点停靠开门
-// （AI 乘客上下车）→ 到达目的站后按 F 出站，从电梯回到另一座高楼门口。
+// 玩法与航班一致：在地面站厅按 E 买票 → 乘电梯下到 -16 米地下站台 →
+// 在站台按 F 上车 → AI 司机驾驶列车在地下隧道中行驶，中途每逢站点停靠开门
+// （AI 乘客上下车）→ 到达目的站后按 F 出站，从电梯回到地面。
+// 主城机场站与山后城机场站分别接在 1 号线 / 2 号线末端，紧邻航班售票柜台。
 //
 // 站台、轨道、列车与隧道全部在地下；地面只留下带站牌的入口站厅和发光电梯井。
 // 城际快线在巨山下方再下潜到 -40 米，从山体深处穿过。
@@ -35,11 +36,11 @@ function dampAngle(a, b, l, dt) {
 export const SUBWAY_LINES = [
   {
     id: 'M1', name: '1号线 · 主城高楼线', color: 0x4fe1ff, fare: 15, speed: 26,
-    stations: ['canton', 'shanghai', 'pearl', 'burj', 'skytree', 'taipei'],
+    stations: ['canton', 'shanghai', 'pearl', 'burj', 'skytree', 'taipei', 'airport_main'],
   },
   {
     id: 'S1', name: '2号线 · 山后城线', color: 0xffc857, fare: 15, speed: 26,
-    stations: ['petronas', 'wtc', 'kingdom', 'eiffel'],
+    stations: ['petronas', 'wtc', 'kingdom', 'eiffel', 'airport_satellite'],
   },
   {
     id: 'X1', name: '城际快线 · 穿山隧道', color: 0xff7aa2, fare: 45, speed: 34,

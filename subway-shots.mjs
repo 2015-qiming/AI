@@ -77,5 +77,15 @@ await shot('subway-tunnel.png', `(() => { const g = window.__GAME__; const s = g
   g.camera.position.set(cx, -37.65, mz);
   g.camera.lookAt(cx, -38.2, mz - 30); })()`);
 
+// 4) 主城机场地铁站厅与旁边的航班售票柜台
+await shot('subway-airport.png', `(() => { const g = window.__GAME__;
+  const st = g.subwaySystem.stations.find(s => s.id === 'airport_main');
+  const counter = (g.flightSystem && g.flightSystem.counters[0]) || { x:-150, z:g.WORLD.airfield1Z+34 };
+  g.player.position.set(st.x, 0.12, st.z - 4); g.state.mode='foot'; g.state.currentCar=null; g.player.group.visible=true;
+  g.state.time = 11; // 白天更容易看清站厅与柜台的相对位置
+  g.camera.far=900; g.camera.updateProjectionMatrix();
+  g.camera.position.set(st.x + 68, 22, st.z - 52);
+  g.camera.lookAt((st.x + counter.x)/2, 2.5, (st.z + counter.z)/2); })()`);
+
 try { ws.close(); } catch {}
 try { proc.kill(); } catch {}

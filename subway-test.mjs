@@ -83,16 +83,16 @@ const info = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySys
 check('三条线路：主城线 / 山后城线 / 跨城隧道线',
   info.lines.length === 3 && info.lines.map(l => l.id).join(',') === 'M1,S1,X1' &&
   info.lines[2].tunnel === true, JSON.stringify(info.lines));
-check('十座站点均绑定高楼且有站厅模型', info.stations.length === 10 && info.meshes === 10,
+check('十二座站点（含两座机场站）均有站厅模型', info.stations.length === 12 && info.meshes === 12,
   `站点=${info.stations.length} 站厅=${info.meshes}`);
-check('主城 6 站 + 山后城 4 站', info.stations.filter(s => s.lines.includes('M1')).length === 6 &&
-  info.stations.filter(s => s.lines.includes('S1')).length === 4);
+check('主城 7 站 + 山后城 5 站（各含机场站）', info.stations.filter(s => s.lines.includes('M1')).length === 7 &&
+  info.stations.filter(s => s.lines.includes('S1')).length === 5);
 check('每条线各有一列自动往返列车', info.autoTrains === 3, `自动列车=${info.autoTrains}`);
 check('站台与列车全部位于地下 -16 米层', info.subwayLevel === -16 && info.platformY < -15 &&
   info.trainY < -15 && info.floorY < -15, `站台=${info.platformY}m 列车=${info.trainY}m`);
-check('三条线共 9 段地下隧道且装有顶灯', info.tunnels === 9 && info.tunnelLights === 9,
+check('三条线共 11 段地下隧道且装有顶灯', info.tunnels === 11 && info.tunnelLights === 11,
   `隧道=${info.tunnels} 顶灯=${info.tunnelLights}`);
-check('地下站台四壁已建立碰撞体', info.solids === 40, `碰撞体=${info.solids}`);
+check('地下站台四壁已建立碰撞体', info.solids === 48, `碰撞体=${info.solids}`);
 check('广州塔站与国王塔站可由跨城线贯通',
   info.stations.find(s => s.id === 'canton')?.lines.includes('X1') &&
   info.stations.find(s => s.id === 'kingdom')?.lines.includes('X1'));
@@ -206,6 +206,35 @@ check('买票后自动下到地下站台并切换地面高度', elevator.down.y 
   JSON.stringify(elevator.down));
 check('站台按 E 乘电梯回到地面高楼门口', Math.abs(elevator.up.y) < 1 && elevator.up.id === null &&
   elevator.up.colliders, JSON.stringify(elevator.up));
+
+// ---- 机场站：站厅位置、导航别名与直达购票
+const airport = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem;
+  const a = s.stations.find(x => x.id === 'airport_main');
+  const b = s.stations.find(x => x.id === 'airport_satellite');
+  const navMain = g.nav.search('主城机场站', 4).some(p => [p.name, ...p.aliases].some(n => n.includes('机场站')));
+  const navSat = g.nav.search('山后城机场地铁站', 4).some(p => [p.name, ...p.aliases].some(n => n.includes('机场地铁站')));
+  g.state.cash = 500;
+  const toMain = s.buyTicket('M1', 'airport_main', 'canton');
+  const toSat = s.buyTicket('S1', 'airport_satellite', 'eiffel');
+  return {
+    main:a && { name:a.name, lines:a.lineIds, x:+a.x.toFixed(0), z:+a.z.toFixed(0) },
+    sat:b && { name:b.name, lines:b.lineIds, x:+b.x.toFixed(0), z:+b.z.toFixed(0) },
+    navMain, navSat,
+    toMainOk:toMain.ok, toMainFare:toMain.fare,
+    toSatOk:toSat.ok, toSatFare:toSat.fare,
+    cash:g.state.cash,
+    routeMain:toMain.train ? toMain.train.route.map(r => r.id).join(',') : '',
+    routeSat:toSat.train ? toSat.train.route.map(r => r.id).join(',') : '',
+  }; })()`);
+check('两座机场站接入地铁且紧邻航班售票柜台', airport.main && airport.sat &&
+  airport.main.lines.includes('M1') && airport.sat.lines.includes('S1') &&
+  Math.abs(airport.main.x - (-175)) < 1 && Math.abs(airport.main.z - (-1197)) < 1 &&
+  Math.abs(airport.sat.x - (-155)) < 1 && Math.abs(airport.sat.z - (-3372)) < 1, JSON.stringify(airport));
+check('导航可搜索机场地铁站', airport.navMain && airport.navSat);
+check('可从高楼站买票直达机场站（1号线与2号线）', airport.toMainOk && airport.toSatOk &&
+  airport.toMainFare === 15 && airport.toSatFare === 15 && airport.cash === 470 &&
+  airport.routeMain.endsWith('airport_main') && airport.routeSat.endsWith('airport_satellite'),
+  JSON.stringify(airport));
 
 check('无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 

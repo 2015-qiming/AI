@@ -88,6 +88,13 @@ export function buildPlaces(ctx) {
       add(`interior-${i}`, `${kind} ${i + 1}`, names, it.door.x, it.door.z, 'building', 12);
     }
   });
+  // 机场站紧邻航班售票柜台，导航可用「机场地铁站 / 主城机场站」等别名。
+  add('metro-airport-main', '主城机场地铁站',
+    ['主城机场站', '机场地铁站', '地铁机场站', '主城机场地铁'],
+    -175, WORLD.airfield1Z + 42, 'metro', 8);
+  add('metro-airport-satellite', '山后城机场地铁站',
+    ['山后城机场站', '山后城机场地铁站', '地铁山后城机场'],
+    -155, WORLD.airfield2.z + 42, 'metro', 8);
 
   // 每个街道交叉口都可以作为目的地：「第5大道与第12街路口」。
   const L = layout.roadLines;
