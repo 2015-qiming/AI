@@ -298,6 +298,22 @@
   .ticket-btn .price { font-size: 17px; font-weight: 800; color: var(--neon); }
   #ticketPanel .nav-hint { margin-top: 12px; text-align: center; }
 
+  /* ------ 地铁购票面板（以高楼为站点，复用机票面板风格） ------ */
+  #metroPanel {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(620px, 92vw); padding: 18px 20px 16px; display: none;
+    background: rgba(6,11,20,.95); border: 1px solid rgba(79,225,255,.55); border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.75); backdrop-filter: blur(12px);
+    pointer-events: auto; z-index: 47;
+  }
+  #metroPanel.show { display: block; }
+  #metroPanel h3 { margin: 0 0 3px; font-size: 18px; letter-spacing: 3px; color: #fff; }
+  #metroPanel .fsub { color: #7190a8; font-size: 11px; letter-spacing: 1px; margin-bottom: 14px; }
+  #metroGrid { display: grid; gap: 9px; max-height: 52vh; overflow-y: auto; }
+  .metro-btn .route { color: #9beaff; }
+  .metro-btn:hover { background: rgba(79,225,255,.2); }
+  #metroPanel .nav-hint { margin-top: 12px; text-align: center; }
+
   /* ---------- help panel ---------- */
   #help {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -580,6 +596,13 @@
       <div class="nav-hint" id="ticketHint">点击航线购票 · Esc 关闭</div>
     </div>
 
+    <div id="metroPanel">
+      <h3 id="metroTitle">地铁站</h3>
+      <div class="fsub" id="metroSub">选择高楼站点 · AI 司机自动驾驶 · 中途停靠</div>
+      <div id="metroGrid"></div>
+      <div class="nav-hint">点击站点购票 · 到站台按 F 上车 · Esc 关闭</div>
+    </div>
+
     <div id="netStatus">○ 连接中…</div>
     <div id="chat">
       <div id="chatLog"></div>
@@ -596,6 +619,7 @@
         <div class="row"><span>跳跃</span><span><kbd>空格</kbd></span></div>
         <div class="row"><span>上车 / 下车 / 登机 / 航班到站下机</span><span><kbd>F</kbd></span></div>
         <div class="row"><span>机场售票柜台买机票（主城↔山后城）</span><span><kbd>E</kbd></span></div>
+        <div class="row"><span>高楼地铁站买票 / 站台上车 / 到站出站</span><span><kbd>E</kbd> <kbd>F</kbd></span></div>
         <div class="row"><span>飞机：油门 / 收油</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
         <div class="row"><span>飞机：抬轮 / 压头</span><span><kbd>↑</kbd><kbd>↓</kbd></span></div>
         <div class="row"><span>飞机：滚转 / 刹车</span><span><kbd>A</kbd><kbd>D</kbd><kbd>空格</kbd></span></div>

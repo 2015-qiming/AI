@@ -58,10 +58,12 @@ const data = await ev(`(() => { const g = window.__GAME__;
     pedFar: within(g.traffic.peds, 1e9), npcFar: within(g.npcMgr.list, 1e9),
   }; })()`);
 console.log('distribution', JSON.stringify(data));
-check('peds concentrated near spawn (>=70% within 200m)',
-  data.pedNear / data.pedFar >= 0.70, `${data.pedNear}/${data.pedFar}`);
-check('NPCs concentrated near spawn (>=65% within 200m)',
-  data.npcNear / data.npcFar >= 0.65, `${data.npcNear}/${data.npcFar}`);
+// 山后城也会生成一批行人与具名市民（约 60 / 16 人），
+// 因此出生点附近占比自然低于单城时代；只要仍占多数即可。
+check('peds concentrated near spawn (>=50% within 200m)',
+  data.pedNear / data.pedFar >= 0.50, `${data.pedNear}/${data.pedFar}`);
+check('NPCs concentrated near spawn (>=50% within 200m)',
+  data.npcNear / data.npcFar >= 0.50, `${data.npcNear}/${data.npcFar}`);
 check('no runtime errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nALL SPAWN DENSITY TESTS PASSED');
 ws.close(); proc.kill();

@@ -9,7 +9,7 @@ const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
-  building: '⌂', junction: '◇', coord: '◎', police: '警',
+  building: '⌂', junction: '◇', coord: '◎', police: '警', metro: '地',
 };
 const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔' };
 
@@ -76,6 +76,14 @@ export function buildPlaces(ctx) {
         names.push('埃菲尔铁塔', '埃菲尔', '铁塔', '艾菲尔铁塔', 'eiffel tower', 'eiffeltower', 'eiffel', '巴黎', '法国', '330', '330米', '276米', '57米', '115米');
       }
       add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 16);
+      // 地铁也以这些高楼为站点：「广州塔地铁站」「双子塔站」等。
+      const stationNames = [`${nm}地铁站`, `${nm}站`, `地铁${nm}`, `${nm}地铁`];
+      if (it.spec.kind === 'cantontower') stationNames.push('广州塔地铁站', '小蛮腰地铁站');
+      if (it.spec.kind === 'shanghai') stationNames.push('上海中心地铁站');
+      if (it.spec.kind === 'petronas') stationNames.push('双子塔地铁站', '地铁双子塔');
+      if (it.spec.kind === 'kingdomtower') stationNames.push('国王塔地铁站', '地铁国王塔');
+      // 权重低于大楼本身：搜索「上海中心」仍优先返回大楼，而不是地铁站。
+      add(`metro-${i}`, `${nm}地铁站`, stationNames, it.door.x, it.door.z + 8, 'metro', 8);
     } else {
       add(`interior-${i}`, `${kind} ${i + 1}`, names, it.door.x, it.door.z, 'building', 12);
     }

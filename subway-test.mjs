@@ -1,0 +1,187 @@
+// 地铁系统测试：
+//   1. 三条线路、十座以高楼为基准的站点，站厅就在地标门口。
+//   2. 买票扣款、出票、生成列车与 AI 乘客；余额不足 / 无效目的站拒绝且不扣款。
+//   3. 站台按 F 上车后，AI 司机完成 候车→行驶→逐站停靠→到站 全流程。
+//   4. 城际快线钻入巨山地下隧道（车体高度远低于地面）。
+//   5. 到站后按 F 出站回到目标高楼门口；AI 乘客上下车与闲聊。
+//   6. 无运行时错误、浏览器端不含模型密钥。
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+
+const SERVER = 'http://127.0.0.1:8099/';
+const PORT = 12400 + Math.floor(Math.random() * 200);
+const exe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(fs.existsSync);
+if (!exe) { console.error('Edge/Chrome not found'); process.exit(2); }
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-subway-'));
+const proc = spawn(exe, ['--headless=new', `--remote-debugging-port=${PORT}`,
+  `--user-data-dir=${profile}`, '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+  '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let targets;
+for (let i = 0; i < 90; i++) {
+  try { targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); if (targets.length) break; } catch {}
+  await sleep(250);
+}
+const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+await new Promise((r) => (ws.onopen = r));
+let id = 0; const pend = new Map(); const errors = [];
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pend.has(m.id)) { pend.get(m.id)(m.result); pend.delete(m.id); return; }
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+    errors.push('[console.error] ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
+  }
+};
+const send = (m, p = {}) => new Promise((res) => { const i = ++id; pend.set(i, res); ws.send(JSON.stringify({ id: i, method: m, params: p })); });
+const ev = async (x) => {
+  const r = await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result.value;
+};
+let failures = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) console.log(`PASS ${name}${detail ? ' — ' + detail : ''}`);
+  else { console.log(`FAIL ${name}${detail ? ' — ' + detail : ''}`); failures++; }
+};
+
+await send('Runtime.enable');
+await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await send('Page.navigate', { url: SERVER });
+let booted = false;
+for (let i = 0; i < 90; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) { booted = true; break; } }
+if (!booted) {
+  console.error('游戏未启动，浏览器错误：', errors.slice(0, 8).join('\n'));
+  console.error('加载状态：', await ev(`document.getElementById('loadMsg')?.textContent || 'none'`));
+  proc.kill();
+  process.exit(2);
+}
+await ev(`(() => { const g = window.__GAME__; g.state.paused = false;
+  document.getElementById('help').classList.remove('show'); })()`);
+await sleep(500);
+
+check('浏览器端不含 API 密钥', !(await ev(`document.documentElement.outerHTML.includes('5GYZ1GwsRVBtOblv')`)));
+
+// ---- 线路与站点
+const info = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem; return {
+  lines: g.SUBWAY_LINES.map(l => ({ id:l.id, stations:l.stations.length, fare:l.fare, tunnel:!!l.tunnel })),
+  stations: s.stations.map(st => ({ id:st.id, name:st.name, lines:st.lineIds, x:+st.x.toFixed(1), z:+st.z.toFixed(1) })),
+  autoTrains: s.trains.filter(t => t.auto).length,
+  meshes: g.scene.children.filter(o => o.name && o.name.startsWith('subway-station-')).length,
+}; })()`);
+check('三条线路：主城线 / 山后城线 / 跨城隧道线',
+  info.lines.length === 3 && info.lines.map(l => l.id).join(',') === 'M1,S1,X1' &&
+  info.lines[2].tunnel === true, JSON.stringify(info.lines));
+check('十座站点均绑定高楼且有站厅模型', info.stations.length === 10 && info.meshes === 10,
+  `站点=${info.stations.length} 站厅=${info.meshes}`);
+check('主城 6 站 + 山后城 4 站', info.stations.filter(s => s.lines.includes('M1')).length === 6 &&
+  info.stations.filter(s => s.lines.includes('S1')).length === 4);
+check('每条线各有一列自动往返列车', info.autoTrains === 3, `自动列车=${info.autoTrains}`);
+check('广州塔站与国王塔站可由跨城线贯通',
+  info.stations.find(s => s.id === 'canton')?.lines.includes('X1') &&
+  info.stations.find(s => s.id === 'kingdom')?.lines.includes('X1'));
+
+// ---- 地铁导航别名
+const nav = await ev(`(() => { const g = window.__GAME__; return {
+  canton: g.nav.search('广州塔地铁站', 3).map(p => [p.name, ...p.aliases]),
+  kingdom: g.nav.search('地铁国王塔', 3).map(p => [p.name, ...p.aliases]),
+}; })()`);
+check('导航可搜索高楼地铁站', nav.canton.some(a => a.some(n => n.includes('广州塔站'))) &&
+  nav.kingdom.some(a => a.some(n => n.includes('国王塔站'))), JSON.stringify(nav));
+
+// ---- 余额不足 / 无效目的站
+const bad = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem; g.state.cash = 5;
+  const poor = s.buyTicket('M1', 'shanghai', 'canton');
+  const afterPoor = g.state.cash;
+  g.state.cash = 2000;
+  const invalid = s.buyTicket('M1', 'kingdom', 'canton');
+  const afterInvalid = g.state.cash;
+  return { poorOk:poor.ok, poorReason:poor.reason, afterPoor, invalidOk:invalid.ok, afterInvalid }; })()`);
+check('余额不足拒绝购票且不扣款', bad.poorOk === false && bad.afterPoor === 5, JSON.stringify(bad));
+check('跨线路目的站被拒绝且不扣款', bad.invalidOk === false && bad.afterInvalid === 2000, JSON.stringify(bad));
+
+// ---- 正常买票（主城线：广州塔 → 台北101，途经 6 站）
+const buy = await ev(`(() => { const g = window.__GAME__; g.state.cash = 2000; const s = g.subwaySystem;
+  const st = s.stations.find(x => x.id === 'canton');
+  const lines = s.linesAt(st).map(l => l.id);
+  const dests = s.destinationsAt(st, 'M1').map(d => d.station.id);
+  const res = s.buyTicket('M1', 'taipei', st.id);
+  return { lines, dests, ok:res.ok, fare:res.fare, ticket:res.ticket?.id,
+    balance:g.state.cash, passengers:res.train.cabin.length, route:res.train.route.map(r => r.id) }; })()`);
+check('广州塔站可选 1 号线与城际快线', buy.lines.includes('M1') && buy.lines.includes('X1'), buy.lines.join(','));
+check('购票扣款 $15 并出票', buy.ok && buy.fare === 15 && buy.balance === 1985 && buy.ticket.startsWith('MT'), JSON.stringify(buy));
+check('列车生成 AI 乘客且按线路顺序排站', buy.passengers >= 5 &&
+  buy.route.join(',') === 'canton,shanghai,pearl,burj,skytree,taipei', `${buy.passengers} 人 / ${buy.route.join('→')}`);
+
+// ---- 站台按 F 上车
+const boarded = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem;
+  const t = s.trains.find(x => x.ticket && !x.ticket.used);
+  g.player.position.set(t.position.x, 0.12, t.position.z);
+  g.state.mode = 'foot'; g.state.toggleVehicle();
+  return { mode:g.state.mode, onSubway:s.isOnSubway(g.state.currentCar),
+    boarded:t.boarded, used:t.ticket.used, phase:t.phase }; })()`);
+check('持票可在站台按 F 上车', boarded.mode === 'subway' && boarded.onSubway && boarded.boarded && boarded.used,
+  JSON.stringify(boarded));
+
+// ---- AI 司机跑完全程（加速）
+const ride = await ev(`(async () => {
+  const g = window.__GAME__; const s = g.subwaySystem; const t = s.activeTrain;
+  s.timeScale = 10;
+  const phases = new Set(); let chats = 0;
+  const orig = s.onMessage;
+  s.onMessage = (m) => { if (m.includes('乘客')) chats++; orig(m); };
+  for (let i = 0; i < 5000 && t.phase !== 'arrived'; i++) {
+    s.update(1/30); phases.add(t.phase);
+    if (i % 150 === 0) await new Promise(r => setTimeout(r, 0));
+  }
+  s.timeScale = 1; s.onMessage = orig;
+  return { phase:t.phase, phases:[...phases], stops:t.stops, elapsed:+t.elapsed.toFixed(1),
+    x:+t.position.x.toFixed(1), z:+t.position.z.toFixed(1),
+    destX:t.route[t.route.length-1].x, destZ:t.route[t.route.length-1].z + 12,
+    cabin:t.cabin.length, chats, arrivals:s.arrivals };
+})()`);
+check('AI 司机完成候车→行驶→逐站停靠→到站',
+  ['boarding','travel','dwell','arrived'].every(p => ride.phases.includes(p)) && ride.phase === 'arrived',
+  `阶段=${ride.phases.join('→')} 用时=${ride.elapsed}s`);
+check('沿途每座高楼站点都停靠（含终点）', ride.stops === 5, `停靠=${ride.stops} 站`);
+check('精确到达目的站台北101站台', Math.abs(ride.x - ride.destX) < 5 && Math.abs(ride.z - ride.destZ) < 5,
+  `落点=(${ride.x},${ride.z}) 目标=(${ride.destX},${ride.destZ})`);
+check('AI 乘客沿途闲聊且上下车', ride.chats > 0 && ride.cabin >= 5, `对话=${ride.chats} 车内=${ride.cabin} 人`);
+
+// ---- 到站按 F 出站
+const exited = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem;
+  g.state.toggleVehicle();
+  const st = s.stations.find(x => x.id === 'taipei');
+  return { mode:g.state.mode, x:+g.player.position.x.toFixed(1), z:+g.player.position.z.toFixed(1),
+    doorZ:+st.doorZ.toFixed(1), arrived:window.__SUBWAY_ARRIVED__ || 0, active:!!s.activeTrain }; })()`);
+check('到站后按 F 出站回到高楼门口', exited.mode === 'foot' && exited.arrived >= 1 &&
+  !exited.active && Math.abs(exited.z - (exited.doorZ + 4)) < 2, JSON.stringify(exited));
+
+// ---- 跨城隧道
+const tunnel = await ev(`(async () => {
+  const g = window.__GAME__; const s = g.subwaySystem; g.state.cash = 2000;
+  const res = s.buyTicket('X1', 'kingdom', 'canton');
+  const t = res.train; s.timeScale = 20;
+  let minY = 999; let maxY = -999;
+  for (let i = 0; i < 6000 && t.phase !== 'arrived'; i++) {
+    s.update(1/30); minY = Math.min(minY, t.position.y); maxY = Math.max(maxY, t.position.y);
+    if (i % 200 === 0) await new Promise(r => setTimeout(r, 0));
+  }
+  s.timeScale = 1;
+  return { phase:t.phase, minY:+minY.toFixed(1), maxY:+maxY.toFixed(1),
+    from:t.route[0].name, to:t.route[t.route.length-1].name, fare:res.fare };
+})()`);
+check('城际快线从广州塔通到国王塔', tunnel.from.includes('广州塔') && tunnel.to.includes('国王塔') &&
+  tunnel.fare === 45, `${tunnel.from}→${tunnel.to}`);
+check('列车钻入巨山地下隧道（低于 -15m）', tunnel.minY < -15 && tunnel.phase === 'arrived',
+  `最低=${tunnel.minY}m 最高=${tunnel.maxY}m`);
+
+check('无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
+
+console.log(`\n${failures === 0 ? 'ALL PASS' : `FAILED ${failures}`}`);
+proc.kill();
+process.exit(failures ? 1 : 0);

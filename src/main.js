@@ -14,6 +14,7 @@ import { TouchControls, isTouchDevice } from './touch.js';
 import { NetClient } from './net.js';
 import { Aircraft, createAirfield } from './aircraft.js';
 import { FlightSystem, ROUTES } from './flights.js';
+import { SubwaySystem, SUBWAY_LINES } from './subway.js';
 import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
 import { planTowers, createTower } from './towers.js';
@@ -209,6 +210,17 @@ export async function boot() {
   const eiffelSpecs = planEiffelTower(satelliteLayout, R,
     [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs].map((s) => spreadZone(s, 24)),
     1, satelliteCenter);
+  // 地铁站预留地块：每座高楼正门外 4~52 米留给站厅与站台，
+  // 城市生成时这些地块不再盖普通建筑，避免出入口被墙堵死。
+  const metroSpecs = [
+    ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+    ...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs,
+  ];
+  const stationRect = (s) => ({
+    x0: s.doorX - 16, x1: s.doorX + 16, z0: s.z1 + 4, z1: s.z1 + 52,
+  });
+  const stationReserves = metroSpecs.map(stationRect);
+  const satelliteStationReserves = metroSpecs.filter((s) => s.z1 < WORLD.mountain.z).map(stationRect);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
   const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs];
@@ -223,7 +235,7 @@ export async function boot() {
   ];
   const keptInteriors = interiorSpecs.filter((s) =>
     !bigBuildings.some((t) => towerOverlap(s, t)) && !towerOverlap(s, policeStationSpec.reserve));
-  const allFootprints = [...keptInteriors, ...bigBuildings, policeStationSpec.reserve];
+  const allFootprints = [...keptInteriors, ...bigBuildings, policeStationSpec.reserve, ...stationReserves];
   const city = createCity(scene, layout, R, {
     interiors: allFootprints,
     onProgress: (p) => setProgress(0.25 + p * 0.55, '搭建建筑…'),
@@ -242,8 +254,11 @@ export async function boot() {
 
   setProgress(0.66, '建造山后城市…');
   await frame();
-  // 山后城给两座迁来的地标留出空地，避免普通建筑穿过塔楼大堂。
-  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs]);
+  // 山后城给迁来的地标与它们的地铁站留出空地，避免普通建筑穿过塔楼大堂或站台。
+  const city2 = createSatelliteCity(scene, [
+    ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs,
+    ...satelliteStationReserves,
+  ]);
   for (const c of city2.colliders) colliders.push(c);
   const city2Lights = city2.lights || [];
 
@@ -291,6 +306,7 @@ export async function boot() {
   const oneWTC = interiors.find((it) => it.isOneWTC) || null;
   const kingdomTower = interiors.find((it) => it.isKingdomTower) || null;
   const eiffelTower = interiors.find((it) => it.isEiffelTower) || null;
+
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -493,6 +509,32 @@ export async function boot() {
   };
   state.yaw = player.yaw + Math.PI; // 相机在玩家身后
   state.pitch = 0.2;
+
+  // ------------------------------------------------------------------ 地铁
+  // 站点按高楼设置：站厅入口在各地标正门外，站台再往前 12 米。
+  // 玩法与航班相同（买票 → AI 驾驶 → 到站下车），只是站点换成高楼。
+  const subwaySystem = new SubwaySystem(scene, {
+    getBalance: () => state.cash,
+    setBalance: (v) => { state.cash = v; },
+    onMessage: (msg) => hud.toast(msg, 'gold', 3000),
+  });
+  const subwayStationDefs = [
+    ['canton', '广州塔站', cantonTower],
+    ['shanghai', '上海中心站', shanghaiTower],
+    ['pearl', '东方明珠站', orientalPearl],
+    ['burj', '哈里发塔站', burjKhalifa],
+    ['skytree', '东京晴空塔站', tokyoSkyTree],
+    ['taipei', '台北101站', taipei101],
+    ['petronas', '双子塔站', petronas],
+    ['wtc', '世贸中心站', oneWTC],
+    ['kingdom', '国王塔站', kingdomTower],
+    ['eiffel', '埃菲尔铁塔站', eiffelTower],
+  ].filter((entry) => entry[2]).map(([id, name, tower]) => ({
+    id, name, towerName: tower.name,
+    x: tower.door.x, z: tower.door.z + 14, doorZ: tower.door.z,
+  }));
+  subwaySystem.setStations(subwayStationDefs);
+  state.subway = subwaySystem;
 
   // 「被抓」统一入口：恢复生命、清除通缉并送回起点。
   function arrestPlayer(reason = '被警方逮捕') {
@@ -1314,6 +1356,80 @@ export async function boot() {
   state.closeTicketPanel = closeTicketPanel;
   state.buyFlightTicket = buyTicket;
 
+  // ------------------------------------------------------------------ 地铁购票
+  // 在高楼门口的地铁站按 E：列出本站可达的所有高楼站点，
+  // 点击即扣款出票，随后到站台按 F 上车。
+  const metroPanel = el('metroPanel');
+  const metroTitle = el('metroTitle');
+  const metroSub = el('metroSub');
+  const metroGrid = el('metroGrid');
+  let metroOpen = false;
+  let metroStation = null;
+
+  function openMetroPanel(station) {
+    metroStation = station;
+    metroOpen = true;
+    metroTitle.textContent = `地铁站 · ${station.name}`;
+    renderMetroTickets();
+    metroPanel.classList.add('show');
+    input.down.clear();
+    if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  function renderMetroTickets() {
+    metroSub.textContent = `当前余额 $${state.cash} · AI 司机驾驶 · 途经高楼站点停靠`;
+    metroGrid.innerHTML = '';
+    for (const line of subwaySystem.linesAt(metroStation)) {
+      for (const dest of subwaySystem.destinationsAt(metroStation, line.id)) {
+        const b = document.createElement('button');
+        b.className = 'ticket-btn metro-btn';
+        const left = document.createElement('div');
+        const route = document.createElement('div');
+        route.className = 'route';
+        route.textContent = `${line.id} ${metroStation.name} → ${dest.station.name}`;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${line.name} · ${Math.abs(dest.idx - line.stations.indexOf(metroStation.id))} 站 · AI 乘客同行`;
+        left.append(route, meta);
+        const price = document.createElement('div');
+        price.className = 'price';
+        price.textContent = `$${line.fare}`;
+        b.append(left, price);
+        b.addEventListener('click', () => buyMetroTicket(line.id, dest.station.id));
+        metroGrid.appendChild(b);
+      }
+    }
+  }
+
+  function buyMetroTicket(lineId, toId) {
+    const res = subwaySystem.buyTicket(lineId, toId, metroStation ? metroStation.id : null);
+    if (!res.ok) {
+      hud.toast(res.reason, 'bad', 2600);
+      return res;
+    }
+    window.__SUBWAY_TICKETS__ = (window.__SUBWAY_TICKETS__ || 0) + 1;
+    closeMetroPanel(false);
+    hud.toast(`购票成功 ${res.ticket.id} · 已扣 $${res.fare} · 到站台按 F 上车`, 'good', 4200);
+    return res;
+  }
+
+  function closeMetroPanel(relock = true) {
+    if (!metroOpen) return;
+    metroOpen = false;
+    metroPanel.classList.remove('show');
+    metroStation = null;
+    input.down.clear();
+    if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const req = renderer.domElement.requestPointerLock();
+        if (req && typeof req.catch === 'function') req.catch(() => {});
+      } catch (_) { /* 忽略 */ }
+    }
+  }
+  state.openMetroPanel = openMetroPanel;
+  state.closeMetroPanel = closeMetroPanel;
+  state.buyMetroTicket = buyMetroTicket;
+
   // ------------------------------------------------------------------ 进出
   // 乘坐市中心高楼电梯，在一层大堂与楼顶观景台之间往返。
   // 888 米地标则打开楼层选择面板。
@@ -1340,6 +1456,27 @@ export async function boot() {
   }
 
   function tryToggleVehicle() {
+    // 地铁：行驶中不能跳车，到达目的站后从站台出站
+    if (state.mode === 'subway') {
+      const train = subwaySystem.activeTrain;
+      if (!train) { state.mode = 'foot'; return; }
+      if (train.phase !== 'arrived') {
+        hud.toast('地铁行驶中 · 请等待到达目的站', 'bad');
+        return;
+      }
+      const spot = subwaySystem.deboard(train);
+      if (spot) {
+        player.position.copy(spot);
+        player.velocity.set(0, 0, 0);
+        player.group.visible = true;
+        state.mode = 'foot';
+        state.currentCar = null;
+        state.viewMode = 'third';
+        hud.toast(`已抵达 ${train.currentStop.name} · ${train.id} 旅程结束`, 'good', 3600);
+        window.__SUBWAY_ARRIVED__ = (window.__SUBWAY_ARRIVED__ || 0) + 1;
+        return;
+      }
+    }
     if (state.mode === 'flying') {
       const plane = state.currentCar;
       // 航班：到站前不能跳机，到站后从舱门下到目标机场
@@ -1395,6 +1532,22 @@ export async function boot() {
       state.mode = 'foot';
       state.currentCar = null;
       hud.toast('下车');
+      return;
+    }
+    // 地铁优先：高楼站台旁必须持票才能上车，上车后由 AI 司机驾驶
+    const metro = subwaySystem.trainNear(player.position, 12);
+    if (metro) {
+      if (!subwaySystem.board(metro)) { hud.toast('请在地铁站买票后再上车', 'bad'); return; }
+      state.mode = 'subway';
+      state.currentCar = metro;
+      metro.occupied = true;
+      player.group.visible = false;
+      player.velocity.set(0, 0, 0);
+      state.yaw = metro.yaw + Math.PI;
+      state.viewMode = 'third';
+      state.distance = 10;
+      hud.toast(`已上车 ${metro.id} · AI 司机驾驶 · ${metro.ticket.from} → ${metro.ticket.to}`, 'gold', 4200);
+      window.__SUBWAY_BOARDED__ = (window.__SUBWAY_BOARDED__ || 0) + 1;
       return;
     }
     // 航班客机优先：必须买过票才能登机，登机后交给 AI 机长
@@ -1616,6 +1769,11 @@ export async function boot() {
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
   window.addEventListener('keydown', (e) => {
+    // 地铁购票面板：Esc 关闭（打开时屏蔽其它按键）
+    if (metroOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); closeMetroPanel(); }
+      return;
+    }
     // 机场购票面板：Esc 关闭
     if (ticketOpen) {
       if (e.code === 'Escape') { e.preventDefault(); closeTicketPanel(); }
@@ -2213,6 +2371,13 @@ export async function boot() {
         const plane = state.currentCar;
         player.position.set(plane.position.x, 0, plane.position.z);
         player.yaw = plane.yaw;
+      } else if (state.mode === 'subway') {
+        const train = subwaySystem.activeTrain;
+        if (train) {
+          player.position.set(train.position.x, train.position.y, train.position.z);
+          player.yaw = train.yaw;
+          if (state.viewMode === 'first') state.yaw = train.yaw + Math.PI;
+        }
       } else {
         const car = state.currentCar;
         car.update(dt, input, state.yaw);
@@ -2233,6 +2398,8 @@ export async function boot() {
       }
       // 航班客机由 AI 机长驾驶：沿航线滑行、起飞、越山、降落
       flightSystem.update(dt);
+      // 地铁由 AI 司机驾驶：高楼站点停靠、跨城线钻山底隧道
+      subwaySystem.update(dt);
 
       // 交通
       traffic.update(dt, player.position, state.mode === 'driving' ? state.currentCar : null);
@@ -2266,10 +2433,13 @@ export async function boot() {
 
       // 交互：售票柜台 / 电梯 / 床上睡觉优先于 NPC 对话
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
+        const station = subwaySystem.stationNear(player.position, 14);
         const counter = flightSystem.counterNear(player.position, 12);
         const lift = nearElevator(player.position, 3.2);
         const nb = nearBed(player.position, 2.6);
-        if (counter) {
+        if (station && state.floorY <= 0.5) {
+          openMetroPanel(station);
+        } else if (counter) {
           openTicketPanel(counter);
         } else if (lift && state.interior && state.interior.isTower) {
           rideElevator(lift);
@@ -2368,6 +2538,20 @@ export async function boot() {
           camera.up.set(0, 1, 0);
           camera.lookAt(look);
           camera.rotateZ(-plane.roll * 0.28); // 带一点点坡度感
+        }
+      } else if (state.mode === 'subway') {
+        // 地铁：第一人称坐在车厢里，第三人称跟在车尾；穿山隧道时相机一起下潜。
+        hideViewmodel();
+        const train = subwaySystem.activeTrain;
+        if (train) {
+          const fx = Math.sin(train.yaw), fz = Math.cos(train.yaw);
+          if (state.viewMode === 'first') {
+            camera.position.set(train.position.x + fx * 0.6, train.position.y + 2.35, train.position.z + fz * 0.6);
+            camera.rotation.set(-state.pitch, state.yaw + state.lookOffset, 0, 'YXZ');
+          } else {
+            camera.position.set(train.position.x - fx * 13, train.position.y + 4.6, train.position.z - fz * 13);
+            camera.lookAt(train.position.x + fx * 3, train.position.y + 1.6, train.position.z + fz * 3);
+          }
         }
       } else if (fp) {
         // 第一人称：视线高度相机由与追尾相机相同的 yaw 直接驱动。
@@ -2469,7 +2653,12 @@ export async function boot() {
       }
 
       // 提示
-      if (state.mode === 'flying' && flightSystem.isOnFlight(state.currentCar)) {
+      if (state.mode === 'subway' && subwaySystem.isOnSubway(state.currentCar)) {
+        const t = subwaySystem.activeTrain;
+        const label = { boarding: '候车', travel: '行驶中', dwell: '到站开门', arrived: '已抵达' }[t.phase] || t.phase;
+        const next = t.route[t.legIndex] || t.currentStop;
+        setPrompt(`地铁 ${t.id} · AI 司机 · ${label} · ${t.ticket ? `${t.ticket.from} → ${t.ticket.to}` : t.line.name}<br>${t.phase === 'arrived' ? '<kbd>F</kbd> 出站' : `下一站 ${next.name} · 已停 ${t.stops} 站`}`);
+      } else if (state.mode === 'flying' && flightSystem.isOnFlight(state.currentCar)) {
         const f = flightSystem.activeFlight;
         const phaseLabel = { boarding: '登机中', takeoff: '起飞', climb: '爬升', cruise: '巡航越山', descend: '进近', land: '着陆', arrived: '已抵达' }[f.phase] || f.phase;
         setPrompt(`航班 ${f.id} · AI 机长驾驶 · ${phaseLabel} · ${f.route.fromCode} → ${f.route.toCode}<br>${f.phase === 'arrived' ? '<kbd>F</kbd> 下机' : `高度 ${Math.round(f.aircraft.position.y)} M · 请系好安全带`}`);
@@ -2491,7 +2680,13 @@ export async function boot() {
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
         const counter = flightSystem.counterNear(player.position, 12);
         const boardFlight = flightSystem.flightNear(player.position, 10);
-        if (counter) {
+        const station = subwaySystem.stationNear(player.position, 14);
+        const metroTrain = subwaySystem.trainNear(player.position, 12);
+        if (station && state.floorY <= 0.5) {
+          setPrompt(`<kbd>E</kbd> 地铁购票 · ${station.name} · ${station.lineIds.join(' / ')} 线${metroTrain ? ` · <kbd>F</kbd> 已购票上车` : ''}`);
+        } else if (metroTrain) {
+          setPrompt(`<kbd>F</kbd> 上车 · ${metroTrain.id} ${metroTrain.ticket.from} → ${metroTrain.ticket.to}`);
+        } else if (counter) {
           setPrompt(`<kbd>E</kbd> 机场售票 · ${counter.label} · 飞往另一座城市`);
         } else if (boardFlight) {
           setPrompt(boardFlight.ticket && !boardFlight.ticket.used
@@ -2613,6 +2808,7 @@ export async function boot() {
     kidnaps, doKidnap, doSilence, releaseHostage, spawnBlood,
     aiBrain, aiSuspects, npcMugPlayer, npcKidnapPlayer, decideWitness,
     flightSystem, ROUTES, openTicketPanel, closeTicketPanel, buyTicket,
+    subwaySystem, SUBWAY_LINES, openMetroPanel, closeMetroPanel, buyMetroTicket,
     cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
