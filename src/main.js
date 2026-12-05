@@ -13,6 +13,7 @@ import { CopManager } from './cops.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { NetClient } from './net.js';
 import { Aircraft, createAirfield } from './aircraft.js';
+import { FlightSystem, ROUTES } from './flights.js';
 import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
 import { planTowers, createTower } from './towers.js';
@@ -26,6 +27,7 @@ import { planTaipei101, createTaipei101, taipeiRadiusAt } from './taipei101.js';
 import { planPetronas, createPetronas, petronasRadiusAt } from './petronas.js';
 import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
 import { planKingdomTower, createKingdomTower, kingdomTowerRadiusAt } from './kingdomtower.js';
+import { planEiffelTower, createEiffelTower, eiffelTowerRadiusAt } from './eiffeltower.js';
 import { WORLD, createMountain, createSatelliteCity, satelliteBlockRects } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
@@ -203,9 +205,13 @@ export async function boot() {
   // 国王塔（吉达塔）同样落在山后城，与另外两座海外高楼错开街区。
   const satelliteOccupied = [...petronasSpecs, ...wtcSpecs].map((s) => spreadZone(s, 24));
   const kingdomSpecs = planKingdomTower(satelliteLayout, R, satelliteOccupied, 1, satelliteCenter);
+  // 埃菲尔铁塔也落在山后城，与另外三座高楼错开街区。
+  const eiffelSpecs = planEiffelTower(satelliteLayout, R,
+    [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs].map((s) => spreadZone(s, 24)),
+    1, satelliteCenter);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
-  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs];
+  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs];
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
     ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
@@ -237,7 +243,7 @@ export async function boot() {
   setProgress(0.66, '建造山后城市…');
   await frame();
   // 山后城给两座迁来的地标留出空地，避免普通建筑穿过塔楼大堂。
-  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs]);
+  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs]);
   for (const c of city2.colliders) colliders.push(c);
   const city2Lights = city2.lights || [];
 
@@ -268,6 +274,7 @@ export async function boot() {
     ...petronasSpecs.map((spec) => createPetronas(scene, spec)),
     ...wtcSpecs.map((spec) => createOneWTC(scene, spec)),
     ...kingdomSpecs.map((spec) => createKingdomTower(scene, spec)),
+    ...eiffelSpecs.map((spec) => createEiffelTower(scene, spec)),
   ];
   // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
   // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
@@ -283,6 +290,7 @@ export async function boot() {
   const petronas = interiors.find((it) => it.isPetronas) || null;
   const oneWTC = interiors.find((it) => it.isOneWTC) || null;
   const kingdomTower = interiors.find((it) => it.isKingdomTower) || null;
+  const eiffelTower = interiors.find((it) => it.isEiffelTower) || null;
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
   const insideAny = (p) => interiors.find((it) => it.contains(p, -0.2)) || null;
@@ -720,6 +728,17 @@ export async function boot() {
     }
   }
   const DUMMY_INPUT = { isDown: () => false, pressed: () => false, axisX: 0, axisY: 0, mouseDown: false };
+
+  // ------------------------------------------------------------------ 航班
+  // 两座机场之间的商业航线：玩家在柜台买票，AI 机长自动驾驶客机
+  // 越过巨山往返，机上有 AI 乘客。航班客机不在 planes 物理循环里，
+  // 由 FlightSystem 自己的状态机驱动。
+  const flightSystem = new FlightSystem(scene, {
+    getBalance: () => state.cash,
+    setBalance: (v) => { state.cash = v; },
+    onMessage: (msg) => hud.toast(msg, 'gold', 3200),
+  });
+  state.flights = flightSystem;
 
   // ------------------------------------------------------------------ 直升机
   // 旋翼机共用飞机数组 / 相机 / HUD，但可以垂直起降。
@@ -1223,6 +1242,78 @@ export async function boot() {
   state.closeFloorPanel = closeFloorPanel;
   state.goToFloor = goToFloor;
 
+  // ------------------------------------------------------------------ 机场购票
+  // 在售票柜台按 E 打开航线列表；买票即扣款并生成一架 AI 航班客机。
+  const ticketPanel = el('ticketPanel');
+  const ticketTitle = el('ticketTitle');
+  const ticketSub = el('ticketSub');
+  const ticketGrid = el('ticketGrid');
+  const ticketHint = el('ticketHint');
+  let ticketOpen = false;
+  let ticketCounter = null;
+
+  function openTicketPanel(counter) {
+    ticketCounter = counter;
+    ticketOpen = true;
+    ticketTitle.textContent = counter.label;
+    renderTickets();
+    ticketPanel.classList.add('show');
+    input.down.clear();
+    if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  function renderTickets() {
+    ticketSub.textContent = `当前余额 $${state.cash} · AI 机长自动驾驶 · 含 AI 乘客`;
+    ticketGrid.innerHTML = '';
+    for (const r of flightSystem.routesAt(ticketCounter)) {
+      const b = document.createElement('button');
+      b.className = 'ticket-btn';
+      const left = document.createElement('div');
+      const route = document.createElement('div');
+      route.className = 'route';
+      route.textContent = `${r.fromCode} → ${r.toCode}  ${r.from} → ${r.to}`;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = '越山航线 · 约 1 分钟 · AI 乘客同行';
+      left.append(route, meta);
+      const price = document.createElement('div');
+      price.className = 'price';
+      price.textContent = `$${r.fare}`;
+      b.append(left, price);
+      b.addEventListener('click', () => buyTicket(r.id));
+      ticketGrid.appendChild(b);
+    }
+  }
+
+  function buyTicket(routeId) {
+    const res = flightSystem.buyTicket(routeId);
+    if (!res.ok) {
+      hud.toast(res.reason, 'bad', 2600);
+      return res;
+    }
+    window.__FLIGHT_TICKETS__ = (window.__FLIGHT_TICKETS__ || 0) + 1;
+    closeTicketPanel(false);
+    hud.toast(`购票成功 ${res.ticket.id} · 已扣 $${res.fare} · 到客机旁按 F 登机`, 'good', 4200);
+    return res;
+  }
+
+  function closeTicketPanel(relock = true) {
+    if (!ticketOpen) return;
+    ticketOpen = false;
+    ticketPanel.classList.remove('show');
+    ticketCounter = null;
+    input.down.clear();
+    if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const req = renderer.domElement.requestPointerLock();
+        if (req && typeof req.catch === 'function') req.catch(() => {});
+      } catch (_) { /* 忽略 */ }
+    }
+  }
+  state.openTicketPanel = openTicketPanel;
+  state.closeTicketPanel = closeTicketPanel;
+  state.buyFlightTicket = buyTicket;
+
   // ------------------------------------------------------------------ 进出
   // 乘坐市中心高楼电梯，在一层大堂与楼顶观景台之间往返。
   // 888 米地标则打开楼层选择面板。
@@ -1251,6 +1342,28 @@ export async function boot() {
   function tryToggleVehicle() {
     if (state.mode === 'flying') {
       const plane = state.currentCar;
+      // 航班：到站前不能跳机，到站后从舱门下到目标机场
+      if (flightSystem.isOnFlight(plane)) {
+        const f = flightSystem.activeFlight;
+        if (f.phase !== 'arrived') {
+          hud.toast('航班飞行中 · 请等待 AI 机长降落', 'bad');
+          return;
+        }
+        const spot = flightSystem.deplane(f);
+        if (spot) {
+          player.position.copy(spot);
+          player.velocity.set(0, 0, 0);
+          player.group.visible = true;
+          state.mode = 'foot';
+          state.currentCar = null;
+          state.viewMode = 'third';
+          plane.occupied = false;
+          plane.group.visible = false;
+          hud.toast(`已抵达 ${f.route.to} · ${f.id} 旅程结束`, 'good', 3600);
+          window.__FLIGHT_ARRIVED__ = (window.__FLIGHT_ARRIVED__ || 0) + 1;
+          return;
+        }
+      }
       if (!plane.onGround || plane.position.y > 1.2) {
         hud.toast(plane.isHelicopter ? '先降落到停机坪再下机' : '先降落到跑道再下机', 'bad');
         return;
@@ -1282,6 +1395,30 @@ export async function boot() {
       state.mode = 'foot';
       state.currentCar = null;
       hud.toast('下车');
+      return;
+    }
+    // 航班客机优先：必须买过票才能登机，登机后交给 AI 机长
+    const flight = flightSystem.flightNear(player.position, 10);
+    if (flight) {
+      if (!flight.ticket || flight.ticket.used) {
+        hud.toast('请先到机场售票柜台买票', 'bad');
+        return;
+      }
+      if (!flightSystem.board(flight)) {
+        hud.toast('航班已起飞，无法登机', 'bad');
+        return;
+      }
+      const craft = flight.aircraft;
+      state.mode = 'flying';
+      state.currentCar = craft;
+      craft.occupied = true;
+      player.group.visible = false;
+      player.velocity.set(0, 0, 0);
+      state.yaw = craft.yaw + Math.PI;
+      state.viewMode = 'third';
+      state.distance = 22;
+      hud.toast(`已登机 ${flight.id} · AI 机长驾驶 · ${flight.route.from} → ${flight.route.to}`, 'gold', 4200);
+      window.__FLIGHT_BOARDED__ = (window.__FLIGHT_BOARDED__ || 0) + 1;
       return;
     }
     // 飞机优先：跑道离市中心有一段不短的路
@@ -1479,6 +1616,11 @@ export async function boot() {
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
   window.addEventListener('keydown', (e) => {
+    // 机场购票面板：Esc 关闭
+    if (ticketOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); closeTicketPanel(); }
+      return;
+    }
     // 地标楼层选择：数字键跳到对应楼层，Esc 关闭。
     if (state.floorOpen) {
       e.stopPropagation();
@@ -2089,6 +2231,8 @@ export async function boot() {
       for (const p of planes) {
         p.update(dt, (state.mode === 'flying' && state.currentCar === p) ? input : DUMMY_INPUT, state.yaw);
       }
+      // 航班客机由 AI 机长驾驶：沿航线滑行、起飞、越山、降落
+      flightSystem.update(dt);
 
       // 交通
       traffic.update(dt, player.position, state.mode === 'driving' ? state.currentCar : null);
@@ -2120,11 +2264,14 @@ export async function boot() {
         }
       }
 
-      // 交互：电梯 / 床上睡觉优先于 NPC 对话
+      // 交互：售票柜台 / 电梯 / 床上睡觉优先于 NPC 对话
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
+        const counter = flightSystem.counterNear(player.position, 12);
         const lift = nearElevator(player.position, 3.2);
         const nb = nearBed(player.position, 2.6);
-        if (lift && state.interior && state.interior.isTower) {
+        if (counter) {
+          openTicketPanel(counter);
+        } else if (lift && state.interior && state.interior.isTower) {
           rideElevator(lift);
         } else if (nb && state.floorY <= 0.5) {
           sleepInBed(nb.bed);
@@ -2322,7 +2469,11 @@ export async function boot() {
       }
 
       // 提示
-      if (state.mode === 'flying') {
+      if (state.mode === 'flying' && flightSystem.isOnFlight(state.currentCar)) {
+        const f = flightSystem.activeFlight;
+        const phaseLabel = { boarding: '登机中', takeoff: '起飞', climb: '爬升', cruise: '巡航越山', descend: '进近', land: '着陆', arrived: '已抵达' }[f.phase] || f.phase;
+        setPrompt(`航班 ${f.id} · AI 机长驾驶 · ${phaseLabel} · ${f.route.fromCode} → ${f.route.toCode}<br>${f.phase === 'arrived' ? '<kbd>F</kbd> 下机' : `高度 ${Math.round(f.aircraft.position.y)} M · 请系好安全带`}`);
+      } else if (state.mode === 'flying') {
         const p = state.currentCar;
         const controls = p.isHelicopter
           ? `<kbd>W</kbd> 拉总距 <kbd>S</kbd> 压总距 <kbd>↑↓</kbd> 前后飞 <kbd>A/D</kbd> 左右平移 <kbd>←→</kbd> 转向 <kbd>V</kbd> 座舱`
@@ -2338,7 +2489,15 @@ export async function boot() {
         const doorBld = nearDoor(player.position, 4.0);
         const lift = nearElevator(player.position, 3.2);
         const rt = robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state });
-        if (lift && state.interior && state.interior.isTower) {
+        const counter = flightSystem.counterNear(player.position, 12);
+        const boardFlight = flightSystem.flightNear(player.position, 10);
+        if (counter) {
+          setPrompt(`<kbd>E</kbd> 机场售票 · ${counter.label} · 飞往另一座城市`);
+        } else if (boardFlight) {
+          setPrompt(boardFlight.ticket && !boardFlight.ticket.used
+            ? `<kbd>F</kbd> 登机 · ${boardFlight.id} ${boardFlight.route.fromCode} → ${boardFlight.route.toCode}`
+            : '航班客机 · 请先在售票柜台买票');
+        } else if (lift && state.interior && state.interior.isTower) {
           if (state.interior.isLandmark || state.interior.isFloorLandmark) {
             setPrompt(`<kbd>E</kbd> 选择楼层（1–${state.interior.totalFloors || 20}F）· ${state.interior.name}${state.floorY > 0.5 ? ` · 当前 ${state.floorIndex}F` : ''}`);
           } else {
@@ -2453,6 +2612,7 @@ export async function boot() {
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     kidnaps, doKidnap, doSilence, releaseHostage, spawnBlood,
     aiBrain, aiSuspects, npcMugPlayer, npcKidnapPlayer, decideWitness,
+    flightSystem, ROUTES, openTicketPanel, closeTicketPanel, buyTicket,
     cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
@@ -2465,6 +2625,7 @@ export async function boot() {
     petronas, petronasSpecs, petronasRadiusAt,
     oneWTC, wtcSpecs, wtcRadiusAt,
     kingdomTower, kingdomSpecs, kingdomTowerRadiusAt,
+    eiffelTower, eiffelSpecs, eiffelTowerRadiusAt,
     giantSpecs,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
@@ -2490,7 +2651,7 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔',
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));

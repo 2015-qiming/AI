@@ -52,7 +52,23 @@ export const WORLD_GIANT_CONFIGS = {
     colors: { wall: 0x8a806e, facade: 0xd6c7ab, facadeAlt: 0xbda985,
       metal: 0xe8d9b8, glow: 0xffe2a0, accent: 0xffc96b, sign: '1008 m · 167 层 · 世界第一高楼' },
   },
+  eiffeltower: {
+    // 埃菲尔铁塔：总高 330 米（含天线），三层真实观景平台 57/115/276 米。
+    name: '埃菲尔铁塔', kind: 'eiffeltower', flag: 'isEiffelTower',
+    height: 330, bodyHeight: 276, floors: 3, footprint: 104,
+    floorLevels: [57, 115, 276], observations: [57, 115, 276],
+    colors: { wall: 0x5c5f63, facade: 0x8c8580, facadeAlt: 0x77706c,
+      metal: 0x9a8c7e, glow: 0xffd88a, accent: 0xffc46b, sign: '330 m · 3 层观景台' },
+  },
 };
+
+// 真实观景层高度（如埃菲尔铁塔 57/115/276 米），普通高楼按楼层均分。
+export function giantFloorY(cfg, n, total, body) {
+  if (n <= 0) return 0;
+  if (n >= total) return body;
+  if (cfg.floorLevels) return cfg.floorLevels[Math.max(0, Math.min(cfg.floorLevels.length - 1, n - 1))];
+  return (n / total) * body;
+}
 
 const _mats = {};
 function matsFor(cfg) {
@@ -114,9 +130,11 @@ export function worldGiantRadiusAt(shape, y) {
   const cfg = WORLD_GIANT_CONFIGS[shape];
   const t = Math.max(0, Math.min(1, y / cfg.bodyHeight));
   const base = shape === 'petronas' ? 21 : shape === 'onewtc' ? 34
-    : shape === 'taipei101' ? 26 : shape === 'kingdomtower' ? 30 : 24;
+    : shape === 'taipei101' ? 26 : shape === 'kingdomtower' ? 30
+    : shape === 'eiffeltower' ? 46 : 24;
   const top = shape === 'petronas' ? 9 : shape === 'onewtc' ? 17
-    : shape === 'taipei101' ? 12 : shape === 'kingdomtower' ? 8 : 5;
+    : shape === 'taipei101' ? 12 : shape === 'kingdomtower' ? 8
+    : shape === 'eiffeltower' ? 4 : 5;
   return base * (1 - t) + top * t;
 }
 
@@ -321,6 +339,89 @@ function buildKingdomTower(group, cx, cz, cfg, M) {
   group.add(beacon);
 }
 
+// 埃菲尔铁塔：四条外张铁腿逐层收拢成方塔，三层真实观景平台与顶部天线。
+// 杆件用实例化盒体批量绘制，保持和现代高楼相同的绘制调用量。
+function buildEiffelTower(group, cx, cz, cfg, M) {
+  const mainBars = [], braceBars = [], glowBars = [];
+  const bar = (batch, x1, y1, z1, x2, y2, z2, w) => {
+    const a = new THREE.Vector3(x1, y1, z1), b = new THREE.Vector3(x2, y2, z2);
+    const d = b.clone().sub(a), len = d.length();
+    if (len < 0.001) return;
+    const q = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    batch.push(new THREE.Matrix4().compose(
+      a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(w, len, w)));
+  };
+  const flush = (batch, mat) => {
+    if (!batch.length) return;
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, batch.length);
+    batch.forEach((m, i) => mesh.setMatrixAt(i, m));
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  };
+  const tiers = [
+    { y0: 0, r0: 46, y1: 57, r1: 17, steps: 4 },
+    { y0: 57, r0: 17, y1: 115, r1: 11, steps: 3 },
+    { y0: 115, r0: 11, y1: 276, r1: 4, steps: 5 },
+  ];
+  for (const t of tiers) {
+    // 四条主腿
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      bar(mainBars, cx + sx * t.r0, t.y0, cz + sz * t.r0,
+        cx + sx * t.r1, t.y1, cz + sz * t.r1, 2.1);
+    }
+    // 每层四面交叉桁架
+    for (let i = 0; i < t.steps; i++) {
+      const f0 = i / t.steps, f1 = (i + 1) / t.steps;
+      const ya = t.y0 + (t.y1 - t.y0) * f0, yb = t.y0 + (t.y1 - t.y0) * f1;
+      const ra = t.r0 + (t.r1 - t.r0) * f0, rb = t.r0 + (t.r1 - t.r0) * f1;
+      for (const s of [-1, 1]) {
+        bar(braceBars, cx + s * ra, ya, cz - ra, cx + s * rb, yb, cz + rb, 0.8);
+        bar(braceBars, cx + s * ra, ya, cz + ra, cx + s * rb, yb, cz - rb, 0.8);
+        bar(braceBars, cx - ra, ya, cz + s * ra, cx + rb, yb, cz + s * rb, 0.8);
+        bar(braceBars, cx + ra, ya, cz + s * ra, cx - rb, yb, cz + s * rb, 0.8);
+      }
+    }
+  }
+  // 首层拱门：前后各一道，呼应埃菲尔铁塔的铸铁拱。
+  for (const zs of [-1, 1]) {
+    const z = cz + zs * 32;
+    const archTop = 42;
+    let px = cx - 44, py = 10;
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12;
+      const nx = cx - 44 + 88 * t;
+      const ny = 10 + (archTop - 10) * Math.sin(Math.PI * t);
+      bar(mainBars, px, py, z, nx, ny, z, 1.3);
+      px = nx; py = ny;
+    }
+  }
+  // 三层观景平台：方形平台 + 发光边沿。
+  for (const [y, r] of [[57, 17], [115, 11], [276, 5]]) {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(2 * r + 8, 1.3, 2 * r + 8), M.deck);
+    deck.position.set(cx, y, cz);
+    group.add(deck);
+    const e = r + 4;
+    const corners = [[-e, -e], [e, -e], [e, e], [-e, e]];
+    for (let i = 0; i < 4; i++) {
+      const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+      bar(glowBars, cx + ax, y + 0.9, cz + az, cx + bx, y + 0.9, cz + bz, 0.45);
+    }
+  }
+  // 塔冠收拢至 300 米，天线到 330 米。
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    bar(mainBars, cx + sx * 4, 276, cz + sz * 4, cx + sx * 1.5, 300, cz + sz * 1.5, 1.2);
+  }
+  spire(group, cx, cz, 300, cfg.height, 1.6, 0.22, M.metal);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+  signBoard(group, cx, cz, 125, 16, '埃菲尔铁塔', '330 m · 3 层观景台', M);
+  flush(mainBars, M.metal);
+  flush(braceBars, M.wall);
+  flush(glowBars, M.glow);
+}
+
 function buildExterior(group, spec, cfg, M) {
   const cx = (spec.x0 + spec.x1) / 2, cz = (spec.z0 + spec.z1) / 2;
   switch (spec.shape) {
@@ -329,6 +430,7 @@ function buildExterior(group, spec, cfg, M) {
     case 'petronas': buildPetronas(group, cx, cz, cfg, M); break;
     case 'onewtc': buildOneWTC(group, cx, cz, cfg, M); break;
     case 'kingdomtower': buildKingdomTower(group, cx, cz, cfg, M); break;
+    case 'eiffeltower': buildEiffelTower(group, cx, cz, cfg, M); break;
   }
 }
 
@@ -437,12 +539,15 @@ export function createWorldGiant(scene, spec) {
   const decorator = new FloorDecorator(group);
   const slabs = [], edges = [], themes = [];
   for (let n = 1; n <= total; n++) {
-    const y = (n / total) * body;
+    const y = giantFloorY(cfg, n, total, body);
     const theme = n === total ? FLOOR_THEMES[FLOOR_THEMES.length - 1]
       : FLOOR_THEMES[((n - 1) % (FLOOR_THEMES.length - 1)) + 1];
     themes.push(theme);
-    const rw = Math.max(10, Math.min(w - 4, 26));
-    const rd = Math.max(10, Math.min(d - 4, 26));
+    // 埃菲尔铁塔顶层平台很窄，楼板随塔身收分，避免穿出铁架。
+    const floorW = cfg.kind === 'eiffeltower'
+      ? Math.max(8, Math.min(26, worldGiantRadiusAt('eiffeltower', y) * 1.8))
+      : Math.max(10, Math.min(w - 4, 26));
+    const rw = floorW, rd = floorW;
     slabs.push({ x: cx, y: y - 0.17, z: cz, bw: rw, bh: 0.34, bd: rd, color: theme.main });
     edges.push({ x: cx, y: y + 0.03, z: cz + rd / 2 - 0.2, bw: rw, bh: 0.06, bd: 0.3, color: theme.accent });
     edges.push({ x: elevator.x, y: y + 0.05, z: elevator.z, bw: 2.2, bh: 0.06, bd: 2.2, color: cfg.colors.glow });
@@ -456,8 +561,11 @@ export function createWorldGiant(scene, spec) {
   const decorCount = decorator.flush();
 
   // 顶层观景台：低矮护栏防坠落但不挡视野，设备放角落。
-  const back = cz + Math.min(d - 4, 26) / 2 - 0.6;
-  const half = Math.max(10, Math.min(w - 4, 26)) / 2;
+  const topHalf = cfg.kind === 'eiffeltower'
+    ? Math.max(8, Math.min(26, worldGiantRadiusAt('eiffeltower', body) * 1.8)) / 2
+    : Math.max(10, Math.min(w - 4, 26)) / 2;
+  const back = cz + topHalf - 0.6;
+  const half = topHalf;
   addSolid(cx - half, back - 0.2, cx + half, back + 0.2, body, RAIL_H);
   addSolid(cx - half, cz, cx - half + 0.3, back, body, RAIL_H);
   addSolid(cx + half - 0.3, cz, cx + half, back, body, RAIL_H);
@@ -465,7 +573,7 @@ export function createWorldGiant(scene, spec) {
   const outside = new THREE.Vector3(doorX, 0, z1 + 3.2);
   const inside = new THREE.Vector3(doorX, 0, z1 - 3.4);
   const spotAt = (n) => {
-    const y = n <= 0 ? 0 : (n / total) * body;
+    const y = giantFloorY(cfg, n, total, body);
     return new THREE.Vector3(cx, y, cz + 1.6);
   };
 
@@ -481,7 +589,7 @@ export function createWorldGiant(scene, spec) {
     floors: Array.from({ length: total }, (_, i) => i + 1),
     floorThemes: themes,
     decorCount: decorCount + slabCount,
-    floorY: (n) => (n <= 0 ? 0 : n >= total ? body : (n / total) * body),
+    floorY: (n) => giantFloorY(cfg, n, total, body),
     elevator, roofSpot: spotAt(total), spotAt,
     contains(p, pad = 0) {
       return p.x > x0 - pad && p.x < x1 + pad && p.z > z0 - pad && p.z < z1 + pad;

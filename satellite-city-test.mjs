@@ -1,4 +1,4 @@
-// 山后城回归测试：迁来的三座地标（双子塔/世贸一号/国王塔）、预留地块、行人与街道灯光。
+// 山后城回归测试：四座地标（双子塔/世贸一号/国王塔/埃菲尔铁塔）、预留地块、行人与街道灯光。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,11 +44,12 @@ const check = (name, ok, detail = '') => {
 
 const s = await ev(`(() => { const g = window.__GAME__;
   const center = (it) => it && { x: (it.bounds.x0 + it.bounds.x1)/2, z: (it.bounds.z0 + it.bounds.z1)/2 };
-  const p = center(g.petronas), w = center(g.oneWTC), k = center(g.kingdomTower), c = g.WORLD.city2;
+  const p = center(g.petronas), w = center(g.oneWTC), k = center(g.kingdomTower),
+    ef = center(g.eiffelTower), c = g.WORLD.city2;
   const nearCity = (pt) => pt && Math.abs(pt.x - c.cx) < 400 && Math.abs(pt.z - c.cz) < 400;
-  // 山后城普通建筑与三座塔不得重叠（塔本身占用的街区已预留）。
+  // 山后城普通建筑与四座地标不得重叠（塔本身占用的街区已预留）。
   const overlap = (a,b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
-  const towers = [g.petronas, g.oneWTC, g.kingdomTower].filter(Boolean);
+  const towers = [g.petronas, g.oneWTC, g.kingdomTower, g.eiffelTower].filter(Boolean);
   const bad = towers.flatMap((t) => g.city2.buildings.filter((b) => overlap(b, t.bounds)).map(() => t.name));
   // 山后城行人与具名市民
   const peds = g.traffic.peds.filter((p) => Math.abs(p.position.z - c.cz) < 500 && Math.abs(p.position.x - c.cx) < 500);
@@ -57,9 +58,9 @@ const s = await ev(`(() => { const g = window.__GAME__;
   let instanced = 0;
   g.city2.group.traverse((o) => { if (o.isInstancedMesh && o.count > 30) instanced++; });
   return {
-    petronas: p, oneWTC: w, kingdom: k, city: { cx: c.cx, cz: c.cz },
-    inCity: [nearCity(p), nearCity(w), nearCity(k)],
-    farFromMain: [Math.hypot(p.x, p.z), Math.hypot(w.x, w.z), Math.hypot(k.x, k.z)].map(Math.round),
+    petronas: p, oneWTC: w, kingdom: k, eiffel: ef, city: { cx: c.cx, cz: c.cz },
+    inCity: [nearCity(p), nearCity(w), nearCity(k), nearCity(ef)],
+    farFromMain: [Math.hypot(p.x, p.z), Math.hypot(w.x, w.z), Math.hypot(k.x, k.z), Math.hypot(ef.x, ef.z)].map(Math.round),
     overlaps: bad, buildings: g.city2.buildings.length,
     blockRects: g.city2.blockRects?.length || 0,
     peds: peds.length, npcs: npcs.length, lights: g.city2.lights?.length || 0,
@@ -67,7 +68,7 @@ const s = await ev(`(() => { const g = window.__GAME__;
   };
 })()`);
 console.log('山后城状态:', JSON.stringify(s));
-check('双子塔/世贸一号/国王塔都在山后城', s.inCity.every(Boolean), `距主城=${s.farFromMain.join('/')}m`);
+check('双子塔/世贸一号/国王塔/埃菲尔铁塔都在山后城', s.inCity.every(Boolean), `距主城=${s.farFromMain.join('/')}m`);
 check('山后城街区信息可用', s.blockRects === 121, `街区=${s.blockRects}`);
 check('预留街区无普通建筑穿模', s.overlaps.length === 0, `冲突=${s.overlaps.length} 建筑=${s.buildings}`);
 check('山后城有足够行人', s.peds >= 40, `行人=${s.peds}`);
