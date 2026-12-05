@@ -1,9 +1,11 @@
-// 地铁系统：以高楼为站点的城市轨道交通。
+// 地下地铁系统：以高楼为站点的城市轨道交通。
 //
-// 玩法与航班一致：在高楼门口的地铁站按 E 买票 → 到站台按 F 上车 →
-// AI 司机自动驾驶列车，中途每逢高楼站点停靠开门（AI 乘客上下车）→
-// 到达目的站后按 F 出站。跨城快线从巨山下方挖隧道穿过，往返两座城。
+// 玩法与航班一致：在高楼门口的地面站厅按 E 买票 → 乘电梯下到 -16 米地下站台 →
+// 在站台按 F 上车 → AI 司机驾驶列车在地下隧道中行驶，中途每逢高楼站点停靠开门
+// （AI 乘客上下车）→ 到达目的站后按 F 出站，从电梯回到另一座高楼门口。
 //
+// 站台、轨道、列车与隧道全部在地下；地面只留下带站牌的入口站厅和发光电梯井。
+// 城际快线在巨山下方再下潜到 -40 米，从山体深处穿过。
 // 每条线还有一列无需买票、自动来回运行的地铁，保证世界本身是活的。
 // 本模块不改动车辆物理：列车位姿由这里的状态机直接驱动。
 import * as THREE from 'three';
@@ -12,6 +14,15 @@ import { WORLD } from './world.js';
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (a, b, l, dt) => THREE.MathUtils.damp(a, b, l, dt);
+
+// 地下层基准高度：站台地面 -15.75m，列车原点 -15.65m，隧道顶约 -10m。
+export const SUBWAY_LEVEL = -16;
+export const PLATFORM_FLOOR_Y = SUBWAY_LEVEL + 0.25;
+export const TRAIN_BASE_Y = SUBWAY_LEVEL + 0.35;
+// 玩家购票后下到的站台落点，以及出站回到地面的落点。
+export const platformSpot = (st) => new THREE.Vector3(st.x + 5.2, PLATFORM_FLOOR_Y, st.z + 12);
+export const groundSpot = (st) => new THREE.Vector3(st.x + 6, 0.12, st.doorZ + 4);
+
 // 角度插值走最短弧，避免 π 附近反向绕圈
 function dampAngle(a, b, l, dt) {
   let diff = (b - a) % TAU;
@@ -45,20 +56,21 @@ const PASSENGER_LINES = [
   '带着早餐上班，赶时间。', '这列车挺新的。', '我在高楼上班，天天坐这条线。',
   '跨城线从山底下过去，太夸张了。', '到站记得叫我。', '今天人不多。',
   '窗外的灯真好看。', '我坐这趟车去看夜景。', '地铁准点，放心。',
+  '地下站台比地面上凉快。', '等车的时候看了眼电梯口的站牌。',
 ];
 
-// 跨城线在巨山下方钻隧道：越靠近山体中心越低。
-function tunnelY(z, line) {
-  if (!line.tunnel) return 0.35;
+// 全线都在地下：普通线路保持 -15.65m，城际快线靠近巨山时继续下潜到 -40m。
+function subwayY(z, line) {
+  if (!line.tunnel) return TRAIN_BASE_Y;
   const M = WORLD.mountain;
   const d = Math.abs(z - M.z);
   const ramp = 170;
   const t = clamp((M.halfD + ramp - d) / ramp, 0, 1);
-  return THREE.MathUtils.lerp(0.35, -24, t);
+  return THREE.MathUtils.lerp(TRAIN_BASE_Y, SUBWAY_LEVEL - 24, t);
 }
 
 // 站牌：用画布画中文，避免依赖外部字体资源。
-function makeSign(text, color) {
+function makeSign(text, color, w = 10, h = 1.9) {
   const canvas = document.createElement('canvas');
   canvas.width = 512; canvas.height = 96;
   const ctx = canvas.getContext('2d');
@@ -74,23 +86,30 @@ function makeSign(text, color) {
   ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(10, 1.9),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.FrontSide })
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
   );
-  return mesh;
 }
 
-// 地铁站厅 + 站台 + 轨道。入口在高楼正门外，站台再往前 12 米。
-function buildStation(scene, station, line) {
+// 地面入口站厅 + 电梯井 + 地下站台/轨道。
+// 站厅在各地标正门外；站台与列车位于其前方 12 米、地下 16 米处。
+function buildStation(scene, station, line, solids) {
   const g = new THREE.Group();
   g.name = `subway-station-${station.id}`;
   scene.add(g);
   const color = new THREE.Color(line.color);
   const cssColor = `#${color.getHexString()}`;
-  const dark = new THREE.MeshStandardMaterial({ color: 0x182231, roughness: 0.72, metalness: 0.3 });
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x223146, roughness: 0.72, metalness: 0.3,
+    emissive: 0x101c2a, emissiveIntensity: 0.55,
+  });
   const glow = new THREE.MeshBasicMaterial({ color: line.color });
   const rail = new THREE.MeshStandardMaterial({ color: 0x4a5c6c, roughness: 0.5, metalness: 0.75 });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x24445d, roughness: 0.2, metalness: 0.55,
+    transparent: true, opacity: 0.32, side: THREE.DoubleSide,
+  });
   const box = (w, h, d, mat, px, py, pz) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(px, py, pz);
@@ -99,15 +118,16 @@ function buildStation(scene, station, line) {
     return m;
   };
   const { x, z } = station;
-  const pz = z + 12;                       // 站台中心
-  // 地面站厅：低矮入口、发光屋檐、地铁站牌
+  const pz = z + 12;                       // 地下站台中心
+  const uY = SUBWAY_LEVEL;
+
+  // ---------- 地面：入口站厅、发光屋檐、地铁站牌 ----------
   box(11, 3.4, 6, dark, x, 1.7, z);
   box(12, 0.28, 7, glow, x, 3.55, z);
   box(1.0, 6.5, 1.0, dark, x - 8, 3.25, z);
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 8), glow);
   beacon.position.set(x - 8, 6.9, z);
   g.add(beacon);
-  // 正反两面各一块站牌：从高楼或从轨道方向走来都能读到正确文字。
   const sign = makeSign(`${station.name} · ${line.id}`, cssColor);
   sign.position.set(x, 5.0, z - 2.9);
   sign.rotation.y = Math.PI;               // 朝向从高楼走来的玩家
@@ -116,19 +136,103 @@ function buildStation(scene, station, line) {
   signBack.position.set(x, 5.0, z + 2.9);
   signBack.rotation.y = 0;
   g.add(signBack);
-  // 通往站台的台阶与站台本体
-  box(9, 0.35, 9, dark, x, 0.18, z + 5.5);
-  box(16, 0.55, 28, dark, x, 0.25, pz);
-  box(0.5, 0.12, 28, glow, x - 7.7, 0.58, pz);
-  box(0.5, 0.12, 28, glow, x + 7.7, 0.58, pz);
+
+  // ---------- 电梯井：从地面一直通到地下站台 ----------
+  const sx = x + 5.4, sz = z + 2;
+  box(3.2, 17.2, 3.2, glass, sx, -7.6, sz);
+  for (const ex of [-1.75, 1.75]) {
+    box(0.12, 17.2, 3.4, glow, sx + ex, -7.6, sz);
+  }
+  const down = makeSign('↓ B1 站台', cssColor, 6.2, 1.3);
+  down.position.set(sx, 4.5, z - 0.1);
+  down.rotation.y = Math.PI;
+  g.add(down);
+
+  // ---------- 地下：站台、墙体、顶棚、屏蔽门与轨道 ----------
+  box(18, 0.6, 31, dark, x, PLATFORM_FLOOR_Y - 0.3, pz);
+  box(18, 0.4, 31, dark, x, uY + 5.8, pz);                       // 顶棚
+  for (const wx of [x - 8.9, x + 8.9]) {
+    box(0.6, 6, 31, dark, wx, uY + 2.9, pz);
+    box(0.18, 0.12, 29, glow, wx + (wx < x ? 0.45 : -0.45), uY + 5.3, pz); // 顶灯带
+  }
+  for (const wz of [pz - 15.4, pz + 15.4]) {
+    box(18, 6, 0.6, dark, x, uY + 2.9, wz);
+  }
+  // 屏蔽门：透明色带，轨道两侧各一条
+  const gate = new THREE.MeshBasicMaterial({ color: line.color, transparent: true, opacity: 0.35 });
+  for (const gx of [x - 4.7, x + 4.7]) box(0.16, 1.3, 27, gate, gx, uY + 0.9, pz);
   // 双轨（视觉），列车实际沿线路中心线移动
-  box(0.22, 0.12, 28, rail, x - 1.7, 0.06, pz);
-  box(0.22, 0.12, 28, rail, x + 1.7, 0.06, pz);
-  return { group: g, beacon, sign };
+  box(0.22, 0.12, 30, rail, x - 1.7, uY + 0.06, pz);
+  box(0.22, 0.12, 30, rail, x + 1.7, uY + 0.06, pz);
+  // 地下站牌：正反两面都可读
+  const uSign = makeSign(`${station.name} · B1 · ${line.id}`, cssColor, 8, 1.5);
+  uSign.position.set(x, uY + 3.9, pz - 14.9);
+  uSign.rotation.y = 0;
+  g.add(uSign);
+  const uSignBack = uSign.clone();
+  uSignBack.position.set(x, uY + 3.9, pz + 14.9);
+  uSignBack.rotation.y = Math.PI;
+  g.add(uSignBack);
+  // 站台黄色安全线
+  box(0.35, 0.08, 28, glow, x - 6.6, PLATFORM_FLOOR_Y + 0.05, pz);
+  box(0.35, 0.08, 28, glow, x + 6.6, PLATFORM_FLOOR_Y + 0.05, pz);
+  // 地下站台照明：只亮地下 20 米范围，由主循环的点光源预算统一裁剪
+  const lamp = new THREE.PointLight(line.color, 55, 20, 2);
+  lamp.position.set(x, uY + 4.4, pz);
+  g.add(lamp);
+
+  // 地下站台四壁：只在地下高度生效，地面车辆/行人完全不受影响
+  const wall = (x0, x1, z0, z1) => solids.push({ x0, x1, z0, z1, y0: uY, h: 6.2 });
+  wall(x - 9.3, x - 8.5, pz - 15.5, pz + 15.5);
+  wall(x + 8.5, x + 9.3, pz - 15.5, pz + 15.5);
+  wall(x - 9, x + 9, pz - 15.8, pz - 15.0);
+  wall(x - 9, x + 9, pz + 15.0, pz + 15.8);
+  return { group: g, beacon, sign, down, uSign };
+}
+
+// 地下隧道：沿两站之间的真实路径生成管状隧道，靠近巨山时跟着列车继续下潜。
+// 两端各留出 14 米给地下站厅，避免管壁穿过站台。
+function buildTunnel(scene, line, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 40) return null;
+  const trim = Math.min(14, len * 0.18);
+  const n = Math.max(16, Math.ceil((len - trim * 2) / 10));
+  const pts = [];
+  for (let k = 0; k <= n; k++) {
+    const along = trim + (len - 2 * trim) * (k / n);
+    const z = a.z + dz * (along / len);
+    pts.push(new THREE.Vector3(a.x + dx * (along / len), subwayY(z, line), z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const geo = new THREE.TubeGeometry(curve, n * 2, 4.7, 10, false);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x1d2a38, roughness: 0.96, metalness: 0.05, side: THREE.BackSide,
+  });
+  const tube = new THREE.Mesh(geo, mat);
+  tube.name = `subway-tunnel-${line.id}`;
+  scene.add(tube);
+  // 隧道顶灯：沿中心线等距排布的小灯珠
+  const count = Math.max(3, Math.floor(len / 18));
+  const lights = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.2, 8, 6),
+    new THREE.MeshBasicMaterial({ color: line.color }), count
+  );
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    const p = curve.getPointAt(count === 1 ? 0 : i / (count - 1));
+    dummy.position.set(p.x, p.y + 3.1, p.z);
+    dummy.updateMatrix();
+    lights.setMatrixAt(i, dummy.matrix);
+  }
+  lights.instanceMatrix.needsUpdate = true;
+  lights.name = `subway-tunnel-lights-${line.id}`;
+  scene.add(lights);
+  return tube;
 }
 
 // 三节编组列车：车身、侧窗、线路色带、车灯与车厢里的 AI 乘客。
-function buildTrain(group, line, id, rand) {
+function buildTrain(group, line, id) {
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe7f0f7, roughness: 0.38, metalness: 0.55 });
   const stripeMat = new THREE.MeshBasicMaterial({ color: line.color });
   const glassMat = new THREE.MeshStandardMaterial({
@@ -162,6 +266,10 @@ function buildTrain(group, line, id, rand) {
     lamp.position.set(sx * 0.9, 1.9, 5.86);
     group.add(lamp);
   }
+  // 车头灯：照亮地下隧道管壁（由主循环按距离裁剪）
+  const headlight = new THREE.PointLight(0xfff0d0, 38, 24, 2);
+  headlight.position.set(0, 2.2, 5.4);
+  group.add(headlight);
   group.name = `subway-train-${id}`;
 }
 
@@ -196,37 +304,34 @@ export class SubwaySystem {
     this.stations = [];
     this.trains = [];
     this.tickets = [];
+    this.solids = [];        // 地下站台四壁（只影响地下的玩家）
     this.trainsBuilt = 0;
     this.arrivals = 0;
     this.totalFare = 0;
     this.activeTrain = null;
+    this.nearStation = null; // 玩家当前所在的地面站厅
   }
 
   // 由 main.js 传入以高楼门口为基准的站点：{id, name, x, z(入口), doorZ}
   setStations(defs) {
     this.stations = defs.map((s) => ({
       ...s,
-      platform: new THREE.Vector3(s.x, 0.35, s.z + 12),
+      platform: new THREE.Vector3(s.x, TRAIN_BASE_Y, s.z + 12),
       lineIds: SUBWAY_LINES.filter((l) => l.stations.includes(s.id)).map((l) => l.id),
     }));
-    // 站厅、站台与轨道
+    // 地面站厅 + 电梯井 + 地下站台
     for (const st of this.stations) {
       const line = SUBWAY_LINES.find((l) => l.stations.includes(st.id));
       if (!line) continue;
-      st.visual = buildStation(this.scene, st, line);
+      st.visual = buildStation(this.scene, st, line, this.solids);
     }
-    // 轨道连线（跨城线画到山脚；真正的穿山段在地下）
+    // 地下隧道连线：相邻站点之间挖一条管状隧道
     for (const line of SUBWAY_LINES) {
       const pts = line.stations
         .map((id) => this.stations.find((s) => s.id === id))
         .filter(Boolean)
-        .map((s) => new THREE.Vector3(s.x, 0.28, s.z + 12));
-      if (pts.length < 2) continue;
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      const mat = new THREE.LineBasicMaterial({ color: line.color, transparent: true, opacity: 0.7 });
-      const path = new THREE.Line(geo, mat);
-      path.name = `subway-track-${line.id}`;
-      this.scene.add(path);
+        .map((s) => s.platform);
+      for (let i = 0; i < pts.length - 1; i++) buildTunnel(this.scene, line, pts[i], pts[i + 1]);
     }
     // 每条线先放一列自动往返的地铁
     for (const line of SUBWAY_LINES) {
@@ -237,7 +342,7 @@ export class SubwaySystem {
     return this;
   }
 
-  // 玩家附近的高楼地铁站入口
+  // 玩家附近的高楼地铁站地面入口
   stationNear(pos, range = 14) {
     let best = null, bd = range;
     for (const s of this.stations) {
@@ -270,7 +375,21 @@ export class SubwaySystem {
       .filter((e) => e && e.idx !== i);
   }
 
-  // 买票：扣款成功则出票并在站台上生成一列地铁。
+  // 购票后乘电梯下到地下站台：返回玩家落地位置
+  enterPlatform(station) {
+    if (!station) return null;
+    this.nearStation = station;
+    return platformSpot(station);
+  }
+
+  // 从地下站台乘电梯回到地面高楼门口
+  exitPlatform(station) {
+    if (!station) return null;
+    this.nearStation = station;
+    return groundSpot(station);
+  }
+
+  // 买票：扣款成功则出票并在地下站台生成一列地铁。
   // fromId 可省略（由 main.js 传入玩家所在站）；lineId/toId 必填。
   buyTicket(lineId, toId, fromId = null) {
     const line = SUBWAY_LINES.find((l) => l.id === lineId);
@@ -295,15 +414,15 @@ export class SubwaySystem {
     this.totalFare += line.fare;
     const train = this._createTrain(line, from, to, ticket, false);
     ticket.trainId = train.id;
-    this.onMessage(`已出票 ${ticket.id} · ${line.name} · ${from.name} → ${to.name} · 到站台候车`);
-    return { ok: true, ticket, train, fare: line.fare, balance: this.getBalance() };
+    this.onMessage(`已出票 ${ticket.id} · ${line.name} · ${from.name} → ${to.name} · 请下到 B1 站台候车`);
+    return { ok: true, ticket, train, fare: line.fare, balance: this.getBalance(), platform: platformSpot(from) };
   }
 
   _createTrain(line, from, to, ticket, auto) {
     const id = `TR${String(++this.trainsBuilt).padStart(3, '0')}`;
     const group = new THREE.Group();
     this.scene.add(group);
-    buildTrain(group, line, id, this.rand);
+    buildTrain(group, line, id);
     const cabin = [];
     const count = 5 + Math.floor(this.rand() * 4);
     for (let i = 0; i < count; i++) {
@@ -316,7 +435,7 @@ export class SubwaySystem {
       cabin.push(p);
     }
     const start = from.platform.clone();
-    start.y = tunnelY(start.z, line);
+    start.y = subwayY(start.z, line);
     group.position.copy(start);
     const train = {
       id, line, ticket, auto, cabin, group, isSubway: true,
@@ -343,7 +462,7 @@ export class SubwaySystem {
     return train;
   }
 
-  // 玩家在站台按 F 上车（须持有效车票）
+  // 玩家在地下站台按 F 上车（须持有效车票）
   board(train) {
     if (!train || !train.ticket || train.ticket.used) return false;
     if (!['boarding', 'dwell'].includes(train.phase)) return false;
@@ -354,7 +473,7 @@ export class SubwaySystem {
     return true;
   }
 
-  // 站台附近可登车的列车
+  // 地下站台附近可登车的列车
   trainNear(pos, range = 12) {
     let best = null, bd = range;
     for (const t of this.trains) {
@@ -370,14 +489,15 @@ export class SubwaySystem {
     return !!(vehicle && vehicle.isSubway && this.activeTrain === vehicle);
   }
 
-  // 到站下车：返回目标高楼门口附近的地面落点
+  // 到站下车：返回目标高楼门口附近的地面落点（乘电梯出站）
   deboard(train) {
     if (!train || train.phase !== 'arrived') return null;
     train.boarded = false;
     this.activeTrain = null;
     train.occupied = false;
     const st = train.route[train.route.length - 1];
-    return new THREE.Vector3(st.x + 6, 0.12, st.doorZ + 4);
+    this.nearStation = st;
+    return groundSpot(st);
   }
 
   // ------------------------------------------------------------ AI 驾驶
@@ -409,9 +529,9 @@ export class SubwaySystem {
     const line = t.line;
     switch (t.phase) {
       case 'boarding': {
-        // 起点站开门候车；无人购票也按时发车
+        // 地下起点站开门候车；无人购票也按时发车
         const st = t.route[0];
-        t.position.set(st.x, tunnelY(st.z + 12, line), st.z + 12);
+        t.position.set(st.x, subwayY(st.z + 12, line), st.z + 12);
         t.speed = 0;
         if (t.timer > (t.boarded ? 8 : 15)) { t.phase = 'travel'; t.timer = 0; }
         break;
@@ -430,9 +550,10 @@ export class SubwaySystem {
           t.position.x += dx / remain * move;
           t.position.z += dz / remain * move;
         }
-        t.position.y = damp(t.position.y, tunnelY(t.position.z, line), 2.4, dt);
+        // 车体高度始终贴合隧道中心线（城际线在山底继续下潜）
+        t.position.y = damp(t.position.y, subwayY(t.position.z, line), 4.5, dt);
         if (remain < Math.max(1.5, move)) {
-          t.position.set(next.x, tunnelY(next.z + 12, line), next.z + 12);
+          t.position.set(next.x, subwayY(next.z + 12, line), next.z + 12);
           t.speed = 0;
           t.phase = 'dwell';
           t.timer = 0;
@@ -453,7 +574,7 @@ export class SubwaySystem {
             t.phase = 'arrived';
             t.timer = 0;
             this.arrivals++;
-            this.onMessage(`${line.id} 次列车已抵达终点 ${t.currentStop.name} · 按 F 下车`);
+            this.onMessage(`${line.id} 次列车已抵达终点 ${t.currentStop.name} · 按 F 出站`);
           }
         }
         break;

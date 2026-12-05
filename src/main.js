@@ -14,7 +14,7 @@ import { TouchControls, isTouchDevice } from './touch.js';
 import { NetClient } from './net.js';
 import { Aircraft, createAirfield } from './aircraft.js';
 import { FlightSystem, ROUTES } from './flights.js';
-import { SubwaySystem, SUBWAY_LINES } from './subway.js';
+import { SubwaySystem, SUBWAY_LINES, SUBWAY_LEVEL, PLATFORM_FLOOR_Y } from './subway.js';
 import { Helicopter, createHelipad } from './helicopter.js';
 import { planInteriors, createInterior } from './interiors.js';
 import { planTowers, createTower } from './towers.js';
@@ -409,10 +409,17 @@ export async function boot() {
     getWeapon: () => currentWeapon(),
   });
   player.reset(startX, startZ, 0);
-  // 建筑内地面是室内楼板，建筑外是街道高度。
+  // 建筑内地面是室内楼板，建筑外是街道高度；乘电梯下到地铁站时地面是地下站台。
   player.floorY = (x, z) => {
     // 高楼楼顶平台上的地面是平台高度，不是街道。
     if (state.floorY > 0.5) return state.floorY;
+    // 地下站台：只在购票后乘电梯下站时生效，站台四壁由 subwaySystem.solids 阻挡。
+    if (state.subwayStationId && subwaySystem) {
+      const st = subwaySystem.stations.find((s) => s.id === state.subwayStationId);
+      if (st && Math.abs(x - st.x) <= 9.2 && Math.abs(z - (st.z + 12)) <= 15.5) {
+        return PLATFORM_FLOOR_Y;
+      }
+    }
     const it = insideAny({ x, z });
     return it ? 0.12 : 0;
   };
@@ -486,6 +493,7 @@ export async function boot() {
     interior: null,        // 当前进入的室内空间，在室外时为 null
     floorY: 0,             // 站在高楼 / 地标观景台上时大于 0
     floorIndex: 0,         // 选中的地标楼层（0 = 大堂，1..20 = 楼层）
+    subwayStationId: null, // 乘电梯下到地下站台后记录所在站，Esc/E 可返回地面
     currentCar: null,
     yaw: Math.PI,          // 相机环绕偏航（初始朝 +Z 俯视？-> 朝向道路）
     pitch: 0.28,
@@ -510,9 +518,9 @@ export async function boot() {
   state.yaw = player.yaw + Math.PI; // 相机在玩家身后
   state.pitch = 0.2;
 
-  // ------------------------------------------------------------------ 地铁
-  // 站点按高楼设置：站厅入口在各地标正门外，站台再往前 12 米。
-  // 玩法与航班相同（买票 → AI 驾驶 → 到站下车），只是站点换成高楼。
+  // ------------------------------------------------------------------ 地下地铁
+  // 站点按高楼设置：地面入口站厅在各地标正门外，地下站台在前方 12 米、-16 米深处。
+  // 玩法与航班相同（买票 → 乘电梯下站 → AI 驾驶 → 到站出站），站点换成高楼。
   const subwaySystem = new SubwaySystem(scene, {
     getBalance: () => state.cash,
     setBalance: (v) => { state.cash = v; },
@@ -560,7 +568,15 @@ export async function boot() {
       state.mode = 'foot';
       state.currentCar = null;
       player.group.visible = true;
+    } else if (state.mode === 'subway') {
+      // 地铁上的玩家被捕：结束行程，送回起点
+      if (subwaySystem.activeTrain) subwaySystem.activeTrain.boarded = false;
+      subwaySystem.activeTrain = null;
+      state.mode = 'foot';
+      state.currentCar = null;
+      player.group.visible = true;
     }
+    state.subwayStationId = null;
     police.clear();
     cops.clear();
     reports.clear();
@@ -1407,10 +1423,33 @@ export async function boot() {
       hud.toast(res.reason, 'bad', 2600);
       return res;
     }
+    // 买票成功后自动乘电梯下到地下站台：玩家脚下换成 -15.75 米的站台地面。
+    const spot = subwaySystem.enterPlatform(metroStation);
+    if (spot) {
+      state.subwayStationId = metroStation.id;
+      player.position.copy(spot);
+      player.velocity.set(0, 0, 0);
+      player.colliders = subwaySystem.solids;
+      state.mode = 'foot';
+      state.currentCar = null;
+    }
     window.__SUBWAY_TICKETS__ = (window.__SUBWAY_TICKETS__ || 0) + 1;
     closeMetroPanel(false);
-    hud.toast(`购票成功 ${res.ticket.id} · 已扣 $${res.fare} · 到站台按 F 上车`, 'good', 4200);
+    hud.toast(`购票成功 ${res.ticket.id} · 已扣 $${res.fare} · 已下到 ${SUBWAY_LEVEL}m 站台 · 列车旁按 F 上车`, 'good', 5200);
     return res;
+  }
+
+  // 从地下站台乘电梯返回地面（玩家在站台按 E，测试也可直接调用）
+  function ascendFromSubwayPlatform() {
+    const st = subwaySystem.stations.find((s) => s.id === state.subwayStationId);
+    const spot = subwaySystem.exitPlatform(st);
+    if (!spot) return false;
+    player.position.copy(spot);
+    player.velocity.set(0, 0, 0);
+    player.colliders = activeColliders.current;
+    state.subwayStationId = null;
+    hud.toast(`已乘电梯返回 ${st ? st.name : '地面'}`, 'gold', 2200);
+    return true;
   }
 
   function closeMetroPanel(relock = true) {
@@ -1429,6 +1468,7 @@ export async function boot() {
   state.openMetroPanel = openMetroPanel;
   state.closeMetroPanel = closeMetroPanel;
   state.buyMetroTicket = buyMetroTicket;
+  state.ascendFromSubwayPlatform = ascendFromSubwayPlatform;
 
   // ------------------------------------------------------------------ 进出
   // 乘坐市中心高楼电梯，在一层大堂与楼顶观景台之间往返。
@@ -1469,10 +1509,12 @@ export async function boot() {
         player.position.copy(spot);
         player.velocity.set(0, 0, 0);
         player.group.visible = true;
+        player.colliders = activeColliders.current;
+        state.subwayStationId = null;
         state.mode = 'foot';
         state.currentCar = null;
         state.viewMode = 'third';
-        hud.toast(`已抵达 ${train.currentStop.name} · ${train.id} 旅程结束`, 'good', 3600);
+        hud.toast(`已抵达 ${train.currentStop.name} · 乘电梯回到地面 · ${train.id} 旅程结束`, 'good', 3600);
         window.__SUBWAY_ARRIVED__ = (window.__SUBWAY_ARRIVED__ || 0) + 1;
         return;
       }
@@ -1540,6 +1582,8 @@ export async function boot() {
       if (!subwaySystem.board(metro)) { hud.toast('请在地铁站买票后再上车', 'bad'); return; }
       state.mode = 'subway';
       state.currentCar = metro;
+      state.subwayStationId = null;
+      player.colliders = activeColliders.current;
       metro.occupied = true;
       player.group.visible = false;
       player.velocity.set(0, 0, 0);
@@ -2433,6 +2477,11 @@ export async function boot() {
 
       // 交互：售票柜台 / 电梯 / 床上睡觉优先于 NPC 对话
       if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
+        // 地下站台：按 E 乘电梯返回地面（高楼门口）
+        if (state.subwayStationId) {
+          ascendFromSubwayPlatform();
+          return;
+        }
         const station = subwaySystem.stationNear(player.position, 14);
         const counter = flightSystem.counterNear(player.position, 12);
         const lift = nearElevator(player.position, 3.2);
@@ -2540,7 +2589,8 @@ export async function boot() {
           camera.rotateZ(-plane.roll * 0.28); // 带一点点坡度感
         }
       } else if (state.mode === 'subway') {
-        // 地铁：第一人称坐在车厢里，第三人称跟在车尾；穿山隧道时相机一起下潜。
+        // 地铁：全程在地下隧道里。第一人称坐在车厢中，第三人称跟在车尾且保持在
+        // 隧道管径内（相机不能抬到隧道顶棚之上，否则会看到地面穿帮）。
         hideViewmodel();
         const train = subwaySystem.activeTrain;
         if (train) {
@@ -2549,8 +2599,8 @@ export async function boot() {
             camera.position.set(train.position.x + fx * 0.6, train.position.y + 2.35, train.position.z + fz * 0.6);
             camera.rotation.set(-state.pitch, state.yaw + state.lookOffset, 0, 'YXZ');
           } else {
-            camera.position.set(train.position.x - fx * 13, train.position.y + 4.6, train.position.z - fz * 13);
-            camera.lookAt(train.position.x + fx * 3, train.position.y + 1.6, train.position.z + fz * 3);
+            camera.position.set(train.position.x - fx * 8.5, train.position.y + 2.8, train.position.z - fz * 8.5);
+            camera.lookAt(train.position.x + fx * 4, train.position.y + 1.6, train.position.z + fz * 4);
           }
         }
       } else if (fp) {
@@ -2682,8 +2732,10 @@ export async function boot() {
         const boardFlight = flightSystem.flightNear(player.position, 10);
         const station = subwaySystem.stationNear(player.position, 14);
         const metroTrain = subwaySystem.trainNear(player.position, 12);
-        if (station && state.floorY <= 0.5) {
-          setPrompt(`<kbd>E</kbd> 地铁购票 · ${station.name} · ${station.lineIds.join(' / ')} 线${metroTrain ? ` · <kbd>F</kbd> 已购票上车` : ''}`);
+        if (state.subwayStationId) {
+          setPrompt(`地下 ${SUBWAY_LEVEL}m 站台 · <kbd>E</kbd> 返回地面${metroTrain ? ` · <kbd>F</kbd> 上车 ${metroTrain.id}` : ' · 到列车旁按 F 上车'}`);
+        } else if (station && state.floorY <= 0.5) {
+          setPrompt(`<kbd>E</kbd> 地铁购票 · ${station.name} · ${station.lineIds.join(' / ')} 线 · 购票后下到 B1 站台`);
         } else if (metroTrain) {
           setPrompt(`<kbd>F</kbd> 上车 · ${metroTrain.id} ${metroTrain.ticket.from} → ${metroTrain.ticket.to}`);
         } else if (counter) {
@@ -2808,7 +2860,8 @@ export async function boot() {
     kidnaps, doKidnap, doSilence, releaseHostage, spawnBlood,
     aiBrain, aiSuspects, npcMugPlayer, npcKidnapPlayer, decideWitness,
     flightSystem, ROUTES, openTicketPanel, closeTicketPanel, buyTicket,
-    subwaySystem, SUBWAY_LINES, openMetroPanel, closeMetroPanel, buyMetroTicket,
+    subwaySystem, SUBWAY_LINES, SUBWAY_LEVEL, PLATFORM_FLOOR_Y,
+    openMetroPanel, closeMetroPanel, buyMetroTicket,
     cullPointLights, applyQuality,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,

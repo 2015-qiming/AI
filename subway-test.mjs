@@ -2,7 +2,7 @@
 //   1. 三条线路、十座以高楼为基准的站点，站厅就在地标门口。
 //   2. 买票扣款、出票、生成列车与 AI 乘客；余额不足 / 无效目的站拒绝且不扣款。
 //   3. 站台按 F 上车后，AI 司机完成 候车→行驶→逐站停靠→到站 全流程。
-//   4. 城际快线钻入巨山地下隧道（车体高度远低于地面）。
+//   4. 全线站台与列车都在地下 -16 米层，城际快线再钻入巨山 -40 米深处。
 //   5. 到站后按 F 出站回到目标高楼门口；AI 乘客上下车与闲聊。
 //   6. 无运行时错误、浏览器端不含模型密钥。
 import { spawn } from 'node:child_process';
@@ -72,6 +72,13 @@ const info = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySys
   stations: s.stations.map(st => ({ id:st.id, name:st.name, lines:st.lineIds, x:+st.x.toFixed(1), z:+st.z.toFixed(1) })),
   autoTrains: s.trains.filter(t => t.auto).length,
   meshes: g.scene.children.filter(o => o.name && o.name.startsWith('subway-station-')).length,
+  tunnels: g.scene.children.filter(o => o.name && o.name.startsWith('subway-tunnel-') && !o.name.includes('lights')).length,
+  tunnelLights: g.scene.children.filter(o => o.name && o.name.startsWith('subway-tunnel-lights-')).length,
+  solids: s.solids.length,
+  subwayLevel: g.SUBWAY_LEVEL,
+  floorY: g.PLATFORM_FLOOR_Y,
+  platformY: +s.stations[0].platform.y.toFixed(2),
+  trainY: +s.trains[0].position.y.toFixed(2),
 }; })()`);
 check('三条线路：主城线 / 山后城线 / 跨城隧道线',
   info.lines.length === 3 && info.lines.map(l => l.id).join(',') === 'M1,S1,X1' &&
@@ -81,6 +88,11 @@ check('十座站点均绑定高楼且有站厅模型', info.stations.length === 
 check('主城 6 站 + 山后城 4 站', info.stations.filter(s => s.lines.includes('M1')).length === 6 &&
   info.stations.filter(s => s.lines.includes('S1')).length === 4);
 check('每条线各有一列自动往返列车', info.autoTrains === 3, `自动列车=${info.autoTrains}`);
+check('站台与列车全部位于地下 -16 米层', info.subwayLevel === -16 && info.platformY < -15 &&
+  info.trainY < -15 && info.floorY < -15, `站台=${info.platformY}m 列车=${info.trainY}m`);
+check('三条线共 9 段地下隧道且装有顶灯', info.tunnels === 9 && info.tunnelLights === 9,
+  `隧道=${info.tunnels} 顶灯=${info.tunnelLights}`);
+check('地下站台四壁已建立碰撞体', info.solids === 40, `碰撞体=${info.solids}`);
 check('广州塔站与国王塔站可由跨城线贯通',
   info.stations.find(s => s.id === 'canton')?.lines.includes('X1') &&
   info.stations.find(s => s.id === 'kingdom')?.lines.includes('X1'));
@@ -179,6 +191,21 @@ check('城际快线从广州塔通到国王塔', tunnel.from.includes('广州塔
   tunnel.fare === 45, `${tunnel.from}→${tunnel.to}`);
 check('列车钻入巨山地下隧道（低于 -15m）', tunnel.minY < -15 && tunnel.phase === 'arrived',
   `最低=${tunnel.minY}m 最高=${tunnel.maxY}m`);
+
+// ---- 购票后乘电梯下站 / 站台按 E 返回地面
+const elevator = await ev(`(() => { const g = window.__GAME__; const s = g.subwaySystem;
+  g.state.cash = 2000; const st = s.stations.find(x => x.id === 'canton');
+  g.state.openMetroPanel(st); g.state.buyMetroTicket('X1', 'kingdom');
+  const down = { y:+g.player.position.y.toFixed(2), id:g.state.subwayStationId,
+    colliders:g.player.colliders === s.solids, mode:g.state.mode, level:g.SUBWAY_LEVEL };
+  g.state.ascendFromSubwayPlatform();
+  return { down, up:{ y:+g.player.position.y.toFixed(2), id:g.state.subwayStationId,
+    colliders:g.player.colliders === g.colliders } }; })()`);
+check('买票后自动下到地下站台并切换地面高度', elevator.down.y < -15 &&
+  elevator.down.id === 'canton' && elevator.down.colliders && elevator.down.mode === 'foot',
+  JSON.stringify(elevator.down));
+check('站台按 E 乘电梯回到地面高楼门口', Math.abs(elevator.up.y) < 1 && elevator.up.id === null &&
+  elevator.up.colliders, JSON.stringify(elevator.up));
 
 check('无运行时错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 

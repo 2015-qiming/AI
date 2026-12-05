@@ -51,24 +51,31 @@ await sleep(600);
 console.log('站点坐标', await ev(`(() => { const g = window.__GAME__; const st = g.subwaySystem.stations.find(s=>s.id==='canton');
   const spec = g.cantonSpecs[0]; return { st:{x:st.x,z:st.z}, spec:{x0:spec.x0,x1:spec.x1,z0:spec.z0,z1:spec.z1} }; })()`));
 
-// 1) 广州塔地铁站厅与站台
+// 1) 广州塔地面入口站厅、站牌与电梯井
 await shot('subway-station.png', `(() => { const g = window.__GAME__;
   const st = g.subwaySystem.stations.find(s => s.id === 'canton');
   g.player.position.set(st.x, 0.12, st.z - 4); g.state.mode='foot'; g.state.currentCar=null; g.player.group.visible=true;
   g.camera.far=900; g.camera.updateProjectionMatrix();
-  g.camera.position.set(st.x + 34, 12, st.z + 4); g.camera.lookAt(st.x, 2.5, st.z + 10); })()`);
+  g.camera.position.set(st.x + 26, 9, st.z + 2); g.camera.lookAt(st.x, 2.5, st.z + 8); })()`);
 
-// 2) 站台上的三节编组列车（购票后停在站台）
+// 2) 地下 -16 米站台：屏蔽门、地下站牌、顶灯与三节编组列车
 await shot('subway-train.png', `(() => { const g = window.__GAME__; const s = g.subwaySystem; g.state.cash = 2000;
+  const st = s.stations.find(x => x.id === 'canton');
   const r = s.buyTicket('M1', 'shanghai', 'canton'); const t = r.train; t.phase='dwell'; t.timer=0;
-  g.camera.position.set(t.position.x + 36, 10, t.position.z - 6); g.camera.lookAt(t.position.x, 1.8, t.position.z - 10); })()`);
+  g.camera.position.set(st.x - 6.4, -11.4, st.z + 12 - 11);
+  g.camera.lookAt(st.x, -14.4, st.z + 12 + 2); })()`);
 
-// 3) 城际列车钻入巨山隧道，第三人称跟车视角
+// 3) 城际列车在巨山 -40 米深处，跟车视角看隧道顶灯
 await shot('subway-tunnel.png', `(() => { const g = window.__GAME__; const s = g.subwaySystem; g.state.cash = 2000;
   const r = s.buyTicket('X1', 'kingdom', 'canton'); const t = r.train;
-  t.phase='travel'; t.legIndex=1; t.position.set(0, -24, g.WORLD.mountain.z); t.yaw=Math.PI;
+  const a = s.stations.find(x => x.id === 'canton'), b = s.stations.find(x => x.id === 'kingdom');
+  const mz = g.WORLD.mountain.z;
+  const k = (mz - a.z) / (b.z - a.z);
+  const cx = a.x + (b.x - a.x) * k;
+  t.phase='travel'; t.legIndex=1; t.position.set(cx, -40, mz); t.yaw=Math.PI;
   t.group.position.copy(t.position); t.group.rotation.y=t.yaw;
-  g.camera.position.set(14, -20, g.WORLD.mountain.z + 8); g.camera.lookAt(0, -22, g.WORLD.mountain.z - 2); })()`);
+  g.camera.position.set(cx, -37.65, mz);
+  g.camera.lookAt(cx, -38.2, mz - 30); })()`);
 
 try { ws.close(); } catch {}
 try { proc.kill(); } catch {}
