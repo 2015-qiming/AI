@@ -356,9 +356,10 @@ export class NPC {
 }
 
 export class NPCManager {
-  constructor(scene, layout, playerPos = null) {
+  constructor(scene, layout, playerPos = null, extraRects = []) {
     this.scene = scene;
     this.layout = layout;
+    this.extraRects = extraRects;  // 山后城街区，生成额外的具名市民
     this.list = [];
     this._spawn(playerPos);
   }
@@ -391,6 +392,16 @@ export class NPCManager {
         npc.group.position.copy(npc.position);
       }
       this.list.push(npc);
+    }
+
+    // 山后城也安排具名市民（复用预设性格），让塔楼街区有生气。
+    if (this.extraRects.length) {
+      const count = Math.min(16, this.extraRects.length);
+      for (let k = 0; k < count; k++) {
+        const rect = this.extraRects[(k * 13 + 7) % this.extraRects.length];
+        const preset = NPC_PRESETS[(k + 3) % NPC_PRESETS.length];
+        this.list.push(new NPC(this.scene, rect, preset));
+      }
     }
   }
 

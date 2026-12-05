@@ -25,7 +25,7 @@ import { planTokyoSkytree, createTokyoSkytree, skytreeRadiusAt } from './tokyosk
 import { planTaipei101, createTaipei101, taipeiRadiusAt } from './taipei101.js';
 import { planPetronas, createPetronas, petronasRadiusAt } from './petronas.js';
 import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
-import { WORLD, createMountain, createSatelliteCity } from './world.js';
+import { WORLD, createMountain, createSatelliteCity, satelliteBlockRects } from './world.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
 import { RobberySystem } from './robbery.js';
@@ -193,19 +193,23 @@ export async function boot() {
   zones.push(...skytreeSpecs.map((s) => spreadZone(s)));
   const taipeiSpecs = planTaipei101(layout, R, zones, 1);
   zones.push(...taipeiSpecs.map((s) => spreadZone(s)));
-  const petronasSpecs = planPetronas(layout, R, zones, 1);
-  zones.push(...petronasSpecs.map((s) => spreadZone(s)));
-  const wtcSpecs = planOneWTC(layout, R, zones, 1);
+  // 双子塔与世贸一号迁到山后城：按山后城街区与中心选址，
+  // 主城不再为它们留出地块或参与主城净空检查。
+  const satelliteLayout = { blockRects: satelliteBlockRects() };
+  const satelliteCenter = { x: WORLD.city2.cx, z: WORLD.city2.cz };
+  const petronasSpecs = planPetronas(satelliteLayout, R, [], 1, satelliteCenter);
+  const wtcSpecs = planOneWTC(satelliteLayout, R, petronasSpecs.map((s) => spreadZone(s, 24)), 1, satelliteCenter);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
   const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs];
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
-    ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs, ...giantSpecs,
+    ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
+    ...skytreeSpecs, ...taipeiSpecs,
   ]);
   const bigBuildings = [
     ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs,
-    ...pearlSpecs, ...burjSpecs, ...giantSpecs,
+    ...pearlSpecs, ...burjSpecs, ...skytreeSpecs, ...taipeiSpecs,
   ];
   const keptInteriors = interiorSpecs.filter((s) =>
     !bigBuildings.some((t) => towerOverlap(s, t)) && !towerOverlap(s, policeStationSpec.reserve));
@@ -228,8 +232,10 @@ export async function boot() {
 
   setProgress(0.66, '建造山后城市…');
   await frame();
-  const city2 = createSatelliteCity(scene);
+  // 山后城给两座迁来的地标留出空地，避免普通建筑穿过塔楼大堂。
+  const city2 = createSatelliteCity(scene, [...petronasSpecs, ...wtcSpecs]);
   for (const c of city2.colliders) colliders.push(c);
+  const city2Lights = city2.lights || [];
 
   // 第二机场位于卫星城以北。它的滑行道从卫星城
   // 而不是主城的北侧街道起步。
@@ -431,8 +437,10 @@ export async function boot() {
     parkedCount++;
   }
 
-  const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ });
-  const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ });
+  // 山后城街区作为额外行人活动区：两座迁来的地标周边不再是空城。
+  const satelliteRects = city2.blockRects || satelliteBlockRects();
+  const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ }, satelliteRects);
+  const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ }, satelliteRects);
 
   // ------------------------------------------------------------------ 警察
   // 警车加入共享的 `cars` 列表，因此车灯、射击
@@ -1864,6 +1872,10 @@ export async function boot() {
 
     // 两个机场周围的泛光灯：白天微弱，夜晚明亮
     for (const l of airfieldLights) {
+      l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
+    }
+    // 山后城路口路灯同样随昼夜亮起。
+    for (const l of city2Lights) {
       l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
     }
 

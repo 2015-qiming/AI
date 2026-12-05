@@ -98,7 +98,10 @@ const layout = await ev(`(() => { const g = window.__GAME__;
   return { count: specs.length, pairs, dist }; })()`);
 check('四栋楼均已选址', layout.count === 4, `count=${layout.count}`);
 check('四栋楼占地互不重叠', layout.pairs === 0, `重叠对数=${layout.pairs}`);
-check('四栋楼都在市中心', layout.dist.every((d) => d < 500), `距中心=${layout.dist.join(',')}`);
+check('晴空塔/台北101在主城，双子塔/世贸一号在山后城',
+  layout.dist[0] < 500 && layout.dist[1] < 500 &&
+  Math.abs(layout.dist[2] - 2700) < 500 && Math.abs(layout.dist[3] - 2700) < 500,
+  `距中心=${layout.dist.join(',')}`);
 
 // ---- 电梯可达任意真实楼层
 const ride = await ev(`(() => { const g = window.__GAME__;

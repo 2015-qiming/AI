@@ -6,8 +6,8 @@ export const WTC_HEIGHT = 541;
 export const WTC_FLOORS = 104;
 export const WTC_NAME = '世贸中心一号';
 
-export function planOneWTC(layout, R, occupied = [], count = 1) {
-  return planWorldGiant(layout, R, occupied, 'onewtc', count);
+export function planOneWTC(layout, R, occupied = [], count = 1, center = { x: 0, z: 0 }) {
+  return planWorldGiant(layout, R, occupied, 'onewtc', count, center);
 }
 export function createOneWTC(scene, spec) {
   return createWorldGiant(scene, spec);

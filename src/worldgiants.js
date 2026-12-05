@@ -79,11 +79,12 @@ function matsFor(cfg) {
 }
 
 // 通用选址：在市中心挑一块不与已有展示建筑冲突的街区。
-export function planWorldGiant(layout, R, occupied, shape, count = 1) {
+export function planWorldGiant(layout, R, occupied, shape, count = 1, center = { x: 0, z: 0 }) {
   const cfg = WORLD_GIANT_CONFIGS[shape];
   const overlap = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;
+  // center 允许在山后城等远离原点的城区选址（默认主城中心）。
   const blocks = layout.blockRects.slice().sort((a, b) =>
-    Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz));
+    Math.hypot(a.cx - center.x, a.cz - center.z) - Math.hypot(b.cx - center.x, b.cz - center.z));
   const w = cfg.footprint, d = cfg.footprint;
   const specs = [];
   for (const b of blocks) {

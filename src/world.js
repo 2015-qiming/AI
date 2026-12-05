@@ -90,10 +90,33 @@ export function createMountain(scene) {
   return { group, mesh, collider: baseCollider, ...M };
 }
 
+// 山后城的街区矩形（世界坐标）。选址、行人生成与路灯共用，
+// 保证塔楼地块与普通建筑不会重叠。
+export function satelliteBlockRects() {
+  const C = WORLD.city2;
+  const pitch = C.block + C.road;
+  const total = C.blocks * pitch + C.road;
+  const start = -total / 2;
+  const rects = [];
+  for (let i = 0; i < C.blocks; i++) {
+    for (let j = 0; j < C.blocks; j++) {
+      const bx = start + C.road + i * pitch;
+      const bz = start + C.road + j * pitch;
+      rects.push({
+        x0: C.cx + bx, z0: C.cz + bz,
+        x1: C.cx + bx + C.block, z1: C.cz + bz + C.block,
+        cx: C.cx + bx + C.block / 2, cz: C.cz + bz + C.block / 2,
+      });
+    }
+  }
+  return rects;
+}
+
 // ---------------------------------------------------------------- 卫星城
 // 山后一座较小的城市（11×11 街区），有自己的道路网、
 // 建筑与世界碰撞体。使用实例化网格保持绘制调用低。
-export function createSatelliteCity(scene) {
+// reserve 为预留地块（例如迁来的地标塔），这些街区不再生成普通建筑。
+export function createSatelliteCity(scene, reserve = []) {
   const C = WORLD.city2;
   const R = rng(20261129);
   const group = new THREE.Group();
@@ -111,6 +134,9 @@ export function createSatelliteCity(scene) {
   const buildings = [];
   const parkRects = [];
   const PARK = new Set(['2,3', '7,6', '4,8']);
+  const blockRects = satelliteBlockRects();
+  const reserved = (rect) => reserve.some((r) =>
+    rect.x0 < r.x1 && rect.x1 > r.x0 && rect.z0 < r.z1 && rect.z1 > r.z0);
 
   // 卫星城的地面板
   const slab = new THREE.Mesh(
@@ -153,6 +179,8 @@ export function createSatelliteCity(scene) {
         parkRects.push({ cx: C.cx + bx + C.block / 2, cz: C.cz + bz + C.block / 2 });
         continue;
       }
+      // 预留给地标塔的街区保持空地，避免建筑穿模。
+      if (reserved(blockRects[i * C.blocks + j])) continue;
       const cx0 = C.cx + bx, cz0 = C.cz + bz;
       let x = cx0 + 3;
       while (x < cx0 + C.block - 6) {
@@ -186,8 +214,61 @@ export function createSatelliteCity(scene) {
     group.add(im);
   }
 
+  // ---- 街道照明：灯柱与灯头用实例化网格绘制，真实点光源只放少量，
+  // 并纳入主循环的可见光预算，避免远处路灯拖垮帧率。
+  const lampSpots = [];
+  for (const l of roadLines) {
+    // 每条道路两侧交替布置灯柱（跳过边缘几条避免过密）。
+    for (let t = start + C.road + 12; t < start + total - C.road - 12; t += 46) {
+      lampSpots.push([C.cx + l, C.cz + t]);
+      lampSpots.push([C.cx + t, C.cz + l]);
+    }
+  }
+  if (lampSpots.length) {
+    const poleGeo = new THREE.CylinderGeometry(0.13, 0.18, 7, 6);
+    const headGeo = new THREE.BoxGeometry(0.8, 0.24, 1.2);
+    const glowGeo = new THREE.SphereGeometry(2.8, 10, 8);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x39404d, roughness: 0.6, metalness: 0.6 });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0x30363f, emissive: 0xffd9a0, emissiveIntensity: 1.8, roughness: 0.4,
+    });
+    // 半透明光晕始终可见，夜里叠加暖色点光源照亮路面。
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: 0xffd9a0, transparent: true, opacity: 0.12,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampSpots.length);
+    const heads = new THREE.InstancedMesh(headGeo, headMat, lampSpots.length);
+    const glows = new THREE.InstancedMesh(glowGeo, glowMat, lampSpots.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    lampSpots.forEach(([x, z], i) => {
+      m.compose(new THREE.Vector3(x, 3.5, z), q, one);
+      poles.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(x, 6.9, z), q, one);
+      heads.setMatrixAt(i, m);
+      glows.setMatrixAt(i, m);
+    });
+    poles.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+    glows.instanceMatrix.needsUpdate = true;
+    group.add(poles, heads, glows);
+  }
+  // 少数路口放真实点光源，白天微弱、夜间明亮（由 main.js 更新）。
+  const lights = [];
+  for (const [x, z] of [
+    [C.cx - pitch * 2, C.cz - pitch * 2], [C.cx + pitch * 2, C.cz - pitch * 2],
+    [C.cx - pitch * 2, C.cz + pitch * 2], [C.cx + pitch * 2, C.cz + pitch * 2],
+  ]) {
+    const light = new THREE.PointLight(0xffd9a0, 0, 260, 2);
+    light.position.set(x, 9, z);
+    light.userData = { day: 0, night: 60 };
+    group.add(light);
+    lights.push(light);
+  }
+
   return {
-    group, colliders, buildings, parkRects, roadLines,
+    group, colliders, buildings, parkRects, roadLines, blockRects, lights,
+    lampCount: lampSpots.length,
     start, half, total, cx: C.cx, cz: C.cz,
     center: { x: C.cx, z: C.cz },
   };
