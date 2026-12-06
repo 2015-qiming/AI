@@ -79,7 +79,12 @@ try {
   ok(s.fc === (fps >= 50 ? 'good' : fps >= 30 ? 'mid' : 'bad'), `帧数配色符合阈值 (${s.fc})`);
   ok(s.mc === (ms <= 20 ? 'good' : ms <= 33 ? 'mid' : 'bad'), `延迟配色符合阈值 (${s.mc})`);
 
-  // 4) 移动端媒体查询适配。
+  // 4) 桌面端截图留档。
+  const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  fs.writeFileSync(path.join(process.cwd(), 'perf-hud.png'), Buffer.from(shot.data, 'base64'));
+  console.log('截图: perf-hud.png');
+
+  // 5) 移动端媒体查询适配。
   await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 1, mobile: true });
   await sleep(300);
   const mobTop = await ev(`getComputedStyle(document.getElementById('perfHud')).top`);
