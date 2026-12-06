@@ -10,8 +10,8 @@ import * as THREE from 'three';
 import { Car } from './car.js';
 
 export const FARE = {
-  base: 4,          // 起步价（美元）
-  perKm: 2.4,       // 每公里
+  base: 14,          // 起步价（美元）
+  perKm: 12,       // 每公里
 };
 
 const DUMMY_INPUT = {

@@ -214,7 +214,8 @@ export class Car {
       }
       this.throttle = throttle;
       this.handbrake = input.isDown('Space');
-      this.steer = THREE.MathUtils.damp(this.steer, steerInput, 9, dt);
+      // 打方向更平缓，避免轻点一下就猛拐
+      this.steer = THREE.MathUtils.damp(this.steer, steerInput, 6, dt);
     } else if (this.isAI) {
       // AI 在外部设置油门 / 转向
       this.steer = THREE.MathUtils.damp(this.steer, this.aiSteer || 0, 7, dt);
@@ -259,8 +260,10 @@ export class Car {
     // 转向：随速度变化
     const steerFactor = THREE.MathUtils.lerp(this.maxSteerLow, this.maxSteerHigh, Math.min(1, speedAbs / 30));
     const dir = vF >= 0 ? 1 : -1;
-    const targetAngleVel = this.steer * steerFactor * Math.min(1, speedAbs / 4) * dir * (speedAbs * 0.6 + 1.4);
-    this.angleVel = THREE.MathUtils.damp(this.angleVel, targetAngleVel, 10, dt);
+    // 玩家驾驶时转向幅度再收一点；AI 交通与出租车保持原样，避免过不了弯
+    const playerScale = this.occupied ? 0.7 : 1;
+    const targetAngleVel = this.steer * steerFactor * playerScale * Math.min(1, speedAbs / 4) * dir * (speedAbs * 0.6 + 1.4);
+    this.angleVel = THREE.MathUtils.damp(this.angleVel, targetAngleVel, 8, dt);
     this.yaw += this.angleVel * dt;
 
     this.position.x += this.velocity.x * dt;

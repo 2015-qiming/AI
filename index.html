@@ -343,6 +343,22 @@
   .ride-btn:hover { background: rgba(255,209,102,.16); border-color: #ffd166; }
   #ridePanel .nav-hint { margin-top: 12px; text-align: center; }
 
+  /* ------ 载人火箭目的地面板（火星 / 空间站） ------ */
+  #destPanel {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(560px, 92vw); padding: 18px 20px 16px; display: none;
+    background: rgba(6,11,20,.95); border: 1px solid rgba(157,232,255,.6); border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.75); backdrop-filter: blur(12px);
+    pointer-events: auto; z-index: 49;
+  }
+  #destPanel.show { display: block; }
+  #destPanel h3 { margin: 0 0 3px; font-size: 18px; letter-spacing: 3px; color: #9de8ff; }
+  #destPanel .fsub { color: #7190a8; font-size: 11px; letter-spacing: 1px; margin-bottom: 14px; }
+  #destGrid { display: grid; gap: 10px; }
+  .dest-btn .route { color: #9de8ff; }
+  .dest-btn .price { color: #9de8ff; }
+  #destPanel .nav-hint { margin-top: 12px; text-align: center; }
+
   /* ---------- help panel ---------- */
   #help {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -525,6 +541,43 @@
   #perfHud .good { color: #7dffd0; text-shadow: 0 0 10px rgba(60,255,180,.55); }
   #perfHud .mid  { color: var(--gold); text-shadow: 0 0 10px rgba(255,210,77,.45); }
   #perfHud .bad  { color: #ff93a3; text-shadow: 0 0 10px rgba(255,80,110,.5); }
+
+  /* ---------- planet: earth / mars / crewed flight ---------- */
+  #planetHud {
+    position: absolute; top: 148px; right: 172px;
+    display: flex; align-items: center; gap: 9px;
+    padding: 4px 10px; border-radius: 8px;
+    background: rgba(8,14,24,.62); border: 1px solid rgba(255,160,110,.22);
+    font-size: 11px; letter-spacing: .5px; color: #cfe9f5; text-shadow: 0 1px 4px #000;
+  }
+  #planetHud .planetTag { font-weight: 800; color: #9de8ff; }
+  #planetHud .planetHint { font-size: 9px; color: #8fa9bd; }
+  #planetHud.mars { border-color: rgba(255,120,80,.5); background: rgba(40,12,8,.68); }
+  #planetHud.mars .planetTag { color: #ff9b6a; text-shadow: 0 0 10px rgba(255,110,60,.6); }
+  #planetHud.station { border-color: rgba(157,232,255,.55); background: rgba(6,28,46,.72); }
+  #planetHud.station .planetTag { color: #9de8ff; text-shadow: 0 0 10px rgba(100,220,255,.6); }
+
+  /* ---------- military: city-vs-city war status ---------- */
+  #warHud {
+    position: absolute; top: 182px; right: 22px;
+    width: 224px; padding: 8px 11px; border-radius: 8px;
+    background: rgba(8,14,24,.7); border: 1px solid rgba(255,180,90,.24);
+    backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgba(0,0,0,.45);
+    font-size: 11px; letter-spacing: .5px; color: #dce8f2;
+  }
+  #warHud .warTop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+  #warHud .warTag { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: #9fb4c6; }
+  #warHud.war .warTag { color: #ff9b6a; text-shadow: 0 0 10px rgba(255,130,70,.55); }
+  #warHud .warHint { font-size: 9px; color: #7fa0b6; }
+  .warFaction { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+  .warFaction .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .warFaction .nm { width: 48px; font-size: 10px; color: #cfe0ec; }
+  .warFaction .bar { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .warFaction .bar i { display: block; height: 100%; width: 100%; transition: width .25s ease; }
+  .warFaction .pct { width: 26px; text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; color: #a9c0d0; }
+  #warHud .warVs { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px;
+    border-top: 1px solid rgba(255,255,255,.1); font-size: 10px; color: #c8d8e4; }
+  #warHud .warVs .vs { color: #ff8f6a; font-weight: 800; }
   #chat {
     position: absolute; left: 20px; bottom: 26px; width: min(430px, 46vw);
     pointer-events: none; display: none;
@@ -554,6 +607,9 @@
     #chatLog { max-height: 96px; }
     #netStatus { top: 76px; right: 12px; }
     #perfHud { top: 108px; right: 12px; gap: 7px; padding: 3px 7px; }
+    #planetHud { top: 108px; right: 132px; gap: 5px; padding: 3px 6px; }
+    #planetHud .planetHint { display: none; }
+    #warHud { top: 140px; right: 12px; width: 190px; padding: 6px 8px; }
   }
 </style>
 </head>
@@ -627,7 +683,7 @@
       <h3>导 航</h3>
       <div class="nsub">输入地点名或坐标 · 自动规划可通行路线</div>
       <div class="nav-row">
-        <input id="navInput" maxlength="60" placeholder="试试：机场 / 深圳 / 平安金融中心 / 巨山 / 山后城 / 120,-340" autocomplete="off" spellcheck="false" />
+        <input id="navInput" maxlength="60" placeholder="试试：机场 / 军营 / 火星 / 空间站 / 发射场 / 深圳 / 平安金融中心 / 巨山 / 120,-340" autocomplete="off" spellcheck="false" />
         <button id="navGo">导航</button>
       </div>
       <div id="navSuggest"></div>
@@ -662,10 +718,26 @@
       <div class="nav-hint">点击目的地叫车 · 车到后按 F 上车 · 到站按 F 下车付款 · Esc 关闭</div>
     </div>
 
+    <div id="destPanel">
+      <h3>载人火箭 · 目的地</h3>
+      <div class="fsub">从航天发射场起飞 · 选择你要去的地点</div>
+      <div id="destGrid"></div>
+      <div class="nav-hint">点击目的地登船 · 数字键 1 火星 / 2 空间站 · Esc 关闭</div>
+    </div>
+
     <div id="netStatus">○ 连接中…</div>
     <div id="perfHud">
       <span><span class="pk">帧数</span><b id="fpsVal">--</b><span class="unit">FPS</span></span>
       <span><span class="pk">延迟</span><b id="msVal">--</b><span class="unit">MS</span></span>
+    </div>
+    <div id="planetHud">
+      <span class="planetTag" id="planetTag">🌍 地球</span>
+      <span class="planetHint" id="planetHint">发射场按 E 登船去火星 / 空间站</span>
+    </div>
+    <div id="warHud">
+      <div class="warTop"><span class="warTag" id="warTag">⚑ 和平时期</span><span class="warHint" id="warHint">E 登船选目的地 · X 突击 · M 宣战 · J 导弹 · Y 无人火箭</span></div>
+      <div id="warFactions"></div>
+      <div class="warVs" id="warVs"></div>
     </div>
     <div id="chat">
       <div id="chatLog"></div>
@@ -684,7 +756,7 @@
         <div class="row"><span>机场售票柜台买机票（主城↔山后城↔深圳）</span><span><kbd>E</kbd></span></div>
         <div class="row"><span>地下地铁站买票 / 下到 B1 站台 / 上车 / 出站回地面</span><span><kbd>E</kbd> <kbd>F</kbd></span></div>
         <div class="row"><span>出租车：路边停车接客 / 到目的地收款（按里程赚钱）</span><span><kbd>E</kbd></span></div>
-        <div class="row"><span>坐出租：叫 AI 司机 / 选目的地 / 上车 / 到站下车付款</span><span><kbd>C</kbd> <kbd>E</kbd> <kbd>F</kbd></span></div>
+        <div class="row"><span>坐出租：叫 AI 司机 / 选目的地 / 上车 / 到站下车付款</span><span><kbd>C</kbd> <kbd>F</kbd></span></div>
         <div class="row"><span>飞机：油门 / 收油</span><span><kbd>W</kbd><kbd>S</kbd></span></div>
         <div class="row"><span>飞机：抬轮 / 压头</span><span><kbd>↑</kbd><kbd>↓</kbd></span></div>
         <div class="row"><span>飞机：滚转 / 刹车</span><span><kbd>A</kbd><kbd>D</kbd><kbd>空格</kbd></span></div>
@@ -700,6 +772,13 @@
         <div class="row"><span>绑架路人（成为跟随你的人身质）</span><span><kbd>K</kbd></span></div>
         <div class="row"><span>灭口当前人质（路人独享 · 留下血迹）</span><span><kbd>L</kbd></span></div>
         <div class="row"><span>报警（呼叫警察到身边，不通缉自己）</span><span><kbd>B</kbd></span></div>
+        <div class="row"><span>军队：三城随机开战 / 手动宣战停火，步兵会冲向敌营对枪</span><span><kbd>M</kbd></span></div>
+        <div class="row"><span>军队：发射导弹（参军后从己方城市发射）</span><span><kbd>J</kbd></span></div>
+        <div class="row"><span>敌军突击：大批敌兵冲向你，步行射击还击，再按停止</span><span><kbd>X</kbd></span></div>
+        <div class="row"><span>航天发射场：到载人火箭舱门旁选目的地，可飞往火星或空间站，再登船返回地球</span><span><kbd>E</kbd> 登船</span></div>
+        <div class="row"><span>航天发射场：发射无人火箭，飞向天空中的空间站对接</span><span><kbd>Y</kbd> 发射</span></div>
+        <div class="row"><span>军营：到军营平台即可参军 / 退军（营房大门敞开可进）</span><span><kbd>E</kbd> 参军</span></div>
+        <div class="row"><span>卫星俯瞰（高清锁定 / 一览全区 / 无雾无距离限制 / WASD 平移 / 滚轮缩放 / Q E 旋转 / F 跟随 / O 退出）</span><span><kbd>O</kbd></span></div>
         <div class="row"><span>旋转视角</span><span><kbd>鼠标</kbd></span></div>
         <div class="row"><span>推离 / 喇叭（驾驶）</span><span><kbd>鼠标左键</kbd></span></div>
         <div class="row"><span>手刹 / 漂移</span><span><kbd>空格</kbd></span></div>
@@ -714,7 +793,7 @@
         <div class="row"><span>本帮助</span><span><kbd>H</kbd></span></div>
         <dic class="row"><span>开放世界原型QMH欢迎你！<kbd>bbdd</kbd></span></dic>
       </div>
-      <div class="foot">武器：手枪全自动、步枪高射速、火箭筒范围爆炸（近距离会炸伤自己）；被打中的行人会倒地不起 · 市中心有 5 栋可进入的高楼：看到带发光招牌的大堂玻璃门就按 <kbd>W</kbd> 走进去，走到大堂后侧的电梯按 <kbd>E</kbd> 直达楼顶观景台俯瞰全城，再按 <kbd>E</kbd> 下楼 · 还有 3 座 <b>888 米高的「中心大厦」</b>地标：同样从发光大堂走入，在电梯里按 <kbd>E</kbd> 打开楼层面板，可选 1–20 层任意观景平台（20 层即 888 米顶层，每层内饰都不同） · 还有 1:1 的 <b>广州塔</b>（总高 600 米、细腰镂空网格），从大堂电梯可选真实 1–112 层，112F 是 454 米观景台、106F 是旋转餐厅 · 还有 1:1 的 <b>上海中心大厦</b>（632 米、120° 扭转双层幕墙，546 米「上海之巅」在 118F）与 <b>东方明珠</b>（468 米、三立柱+11 球体，263 米主观光层、350 米太空舱），均可从大堂电梯按真实层数直达（127F / 114F） · 还有 1:1 的 <b>哈里发塔</b>（828 米、Y 形三翼与 26 段螺旋退台，555 米高空观景层在 148F），大堂电梯直达真实 163 层 · 更有六座 <b>世界级高楼（1:1 · 真实楼层）</b>：<b>东京晴空塔</b>（634 米、31 层，350 米天望甲板 + 450 米天望回廊）、<b>台北101</b>（508 米、101 层，八段倒梯形与风阻尼球）在主城，<b>吉隆坡双子塔</b>（452 米、88 层，170 米空中连桥）、<b>世贸中心一号</b>（541 米、104 层，玻璃塔冠）、<b>国王塔（吉达塔）</b>（规划 1008 米、167 层，三片扶壁与 638 米最高观景层）与<b>埃菲尔铁塔</b>（330 米、三层真实观景平台 57/115/276 米，镂空铁架）在<b>山后城</b>——均可走进大堂，电梯面板直达任意真实楼层；山后城还增设了夜灯与更多行人 · 山后城以东是<b>深圳市中心</b>（第三座城市）：一条<b>深圳河</b>纵贯市中心、河上架 10 座发光桥，四座 1:1 深圳地标（<b>平安金融中心</b> 599 米/115 层、<b>京基100</b> 441.6 米/98 层、<b>华润大厦春笋</b> 392.5 米/66 层、<b>地王大厦</b> 384 米/69 层）均可进大堂搭电梯；北缘有<b>第三机场深圳机场</b>，航班/地铁（3号线深圳市中心线 + 深港快线 X2）/出租车三种交通都能到 · 出生点附近有可见的 <b>POLICE 警察局</b>（车库前坪可发车），路人目击犯罪会举手报警（头顶红色气泡），随后警车从警局车库驶出 · 按 <kbd>B</kbd> 自己报警可呼叫警察到身边且不会通缉自己 · 按 <kbd>R</kbd> 抢劫：靠近行人/路人抢钱财、进便利店抢收银台、靠近车辆直接劫车，会升起通缉星级、被抓会没收赃款 · 按 <kbd>K</kbd> 绑架路人当人质（只有普通路人能被绑架，具名 NPC 不行），人质会紧跟在你身后，按 <kbd>L</kbd> 可对当前人质灭口（路人独享，留下血迹、通缉大幅升级）；绑架/灭口的目击者是否报警由 AI（智谱 GLM）按性格决定，有人会报警、有人冷眼旁观 · 找带床的公寓走过去，按 <kbd>E</kbd> 睡觉可回满生命并跳到次日早晨 · 机场在城区正北、围墙外（小地图边缘青色箭头标注「机场 xxx m」）、跑道两侧有泛光灯柱与真实光源，夜间自动增亮 · <b>商业航班</b>：三座机场的售票柜台按 <kbd>E</kbd> 买票（主城↔山后城 $120、主城↔深圳 $160、山后城↔深圳 $90），到客机旁按 <kbd>F</kbd> 登机，之后由 <b>AI 机长</b>自动驾驶越山飞往另一座城市，机上有会聊天的 <b>AI 乘客</b>，落地后按 <kbd>F</kbd> 下机 · 沿箭头开到北墙缺口，穿过后沿跑道登机 · 飞机滑跑到约 110 km/h 再按 ↑ 抬轮，过快抬头会失速 · 直升机停在市中心公园与两座机场的金色 H 停机坪上，<kbd>W</kbd> 拉总距到约一半即可悬停，<kbd>↑↓</kbd> 前后飞、<kbd>A/D</kbd> 左右平移、<kbd>←→</kbd> 尾桨转向，落地后才能下机 · 联机：同一 Wi-Fi 用手机访问电脑上显示的 LAN 地址即可同框游玩 · 按 <kbd>N</kbd> 打开导航，输入「机场」「深圳」「深圳河」「平安金融中心」「春笋」「深圳机场」「警察局」「警局」「巨山」「山后城」「市中心」「霓虹大厦」「中心大厦」「广州塔」「小蛮腰」「上海中心大厦」「东方明珠」「哈里发塔」「迪拜塔」「东京晴空塔」「晴空塔」「台北101」「双子塔」「世贸中心」「自由塔」「国王塔」「吉达塔」「埃菲尔铁塔」「巴黎」「观景台」「公寓」或坐标即可自动规划路线，小地图显示蓝色虚线、地面有发光路线与转弯箭头、屏幕顶部显示转向箭头，走到目的地会自动提示 · 开车时按 <kbd>V</kbd> 把相机移到车头（方向键仍然控制车辆，操控不变）并自动开启挡风玻璃式抬头导航，<kbd>G</kbd> 可随时开关 · 按 <kbd>H</kbd> 关闭</div>
+      <div class="foot">武器：手枪全自动、步枪高射速、火箭筒范围爆炸（近距离会炸伤自己）；被打中的行人会倒地不起 · 市中心有 5 栋可进入的高楼：看到带发光招牌的大堂玻璃门就按 <kbd>W</kbd> 走进去，走到大堂后侧的电梯按 <kbd>E</kbd> 直达楼顶观景台俯瞰全城，再按 <kbd>E</kbd> 下楼 · 还有 3 座 <b>888 米高的「中心大厦」</b>地标：同样从发光大堂走入，在电梯里按 <kbd>E</kbd> 打开楼层面板，可选 1–20 层任意观景平台（20 层即 888 米顶层，每层内饰都不同） · 还有 1:1 的 <b>广州塔</b>（总高 600 米、细腰镂空网格），从大堂电梯可选真实 1–112 层，112F 是 454 米观景台、106F 是旋转餐厅 · 还有 1:1 的 <b>上海中心大厦</b>（632 米、120° 扭转双层幕墙，546 米「上海之巅」在 118F）与 <b>东方明珠</b>（468 米、三立柱+11 球体，263 米主观光层、350 米太空舱），均可从大堂电梯按真实层数直达（127F / 114F） · 还有 1:1 的 <b>哈里发塔</b>（828 米、Y 形三翼与 26 段螺旋退台，555 米高空观景层在 148F），大堂电梯直达真实 163 层 · 更有六座 <b>世界级高楼（1:1 · 真实楼层）</b>：<b>东京晴空塔</b>（634 米、31 层，350 米天望甲板 + 450 米天望回廊）、<b>台北101</b>（508 米、101 层，八段倒梯形与风阻尼球）在主城，<b>吉隆坡双子塔</b>（452 米、88 层，170 米空中连桥）、<b>世贸中心一号</b>（541 米、104 层，玻璃塔冠）、<b>国王塔（吉达塔）</b>（规划 1008 米、167 层，三片扶壁与 638 米最高观景层）与<b>埃菲尔铁塔</b>（330 米、三层真实观景平台 57/115/276 米，镂空铁架）在<b>山后城</b>——均可走进大堂，电梯面板直达任意真实楼层；山后城还增设了夜灯与更多行人 · 山后城以东是<b>深圳市中心</b>（第三座城市）：一条<b>深圳河</b>纵贯市中心、河上架 10 座发光桥，四座 1:1 深圳地标（<b>平安金融中心</b> 599 米/115 层、<b>京基100</b> 441.6 米/98 层、<b>华润大厦春笋</b> 392.5 米/66 层、<b>地王大厦</b> 384 米/69 层）均可进大堂搭电梯；北缘有<b>第三机场深圳机场</b>，航班/地铁（3号线深圳市中心线 + 深港快线 X2 + 城市快线 x3）/出租车三种交通都能到 · 出生点附近有可见的 <b>POLICE 警察局</b>（车库前坪可发车），路人目击犯罪会举手报警（头顶红色气泡），随后警车从警局车库驶出 · 按 <kbd>B</kbd> 自己报警可呼叫警察到身边且不会通缉自己 · 按 <kbd>R</kbd> 抢劫：靠近行人/路人抢钱财、进便利店抢收银台、靠近车辆直接劫车，会升起通缉星级、被抓会没收赃款 · 按 <kbd>K</kbd> 绑架路人当人质（只有普通路人能被绑架，具名 NPC 不行），人质会紧跟在你身后，按 <kbd>L</kbd> 可对当前人质灭口（路人独享，留下血迹、通缉大幅升级）；绑架/灭口的目击者是否报警由 AI（智谱 GLM）按性格决定，有人会报警、有人冷眼旁观 · 找带床的公寓走过去，按 <kbd>E</kbd> 睡觉可回满生命并跳到次日早晨 · 机场在城区正北、围墙外（小地图边缘青色箭头标注「机场 xxx m」）、跑道两侧有泛光灯柱与真实光源，夜间自动增亮 · <b>商业航班</b>：三座机场的售票柜台按 <kbd>E</kbd> 买票（主城↔山后城 $120、主城↔深圳 $160、山后城↔深圳 $90），到客机旁按 <kbd>F</kbd> 登机，之后由 <b>AI 机长</b>自动驾驶越山飞往另一座城市，机上有会聊天的 <b>AI 乘客</b>，落地后按 <kbd>F</kbd> 下机 · 沿箭头开到北墙缺口，穿过后沿跑道登机 · 飞机滑跑到约 110 km/h 再按 ↑ 抬轮，过快抬头会失速 · 直升机停在市中心公园与两座机场的金色 H 停机坪上，<kbd>W</kbd> 拉总距到约一半即可悬停，<kbd>↑↓</kbd> 前后飞、<kbd>A/D</kbd> 左右平移、<kbd>←→</kbd> 尾桨转向，落地后才能下机 · 联机：同一 Wi-Fi 用手机访问电脑上显示的 LAN 地址即可同框游玩 · 按 <kbd>N</kbd> 打开导航，输入「机场」「深圳」「深圳河」「平安金融中心」「春笋」「深圳机场」「警察局」「警局」「巨山」「山后城」「市中心」「霓虹大厦」「中心大厦」「广州塔」「小蛮腰」「上海中心大厦」「东方明珠」「哈里发塔」「迪拜塔」「东京晴空塔」「晴空塔」「台北101」「双子塔」「世贸中心」「自由塔」「国王塔」「吉达塔」「埃菲尔铁塔」「巴黎」「观景台」「公寓」或坐标即可自动规划路线，小地图显示蓝色虚线、地面有发光路线与转弯箭头、屏幕顶部显示转向箭头，走到目的地会自动提示 · 开车时按 <kbd>V</kbd> 把相机移到车头（方向键仍然控制车辆，操控不变）并自动开启挡风玻璃式抬头导航，<kbd>G</kbd> 可随时开关 · 按 <kbd>H</kbd> 关闭</div>
     </div>
   </div>
 

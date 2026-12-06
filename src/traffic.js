@@ -62,7 +62,7 @@ export class Traffic {
     const near = byDistance.slice(0, Math.min(byDistance.length, 14));
     const far = byDistance.slice(near.length);
 
-    const count = 150;
+    const count = 90;
     for (let i = 0; i < count; i++) {
       const nearSpawn = i % 5 !== 0;              // 约 80% 集中在出生点附近
       const pool = nearSpawn && near.length ? near : (far.length ? far : near);
@@ -84,8 +84,8 @@ export class Traffic {
 
     // 卫星城区单独布置行人：按街区均匀散布，让塔楼/新城周边有人气。
     // 山后城与深圳各自独立配额，避免深圳街区并入后把山后城的行人稀释掉。
-    this._spawnExtraPeds(this.extraRects, 60);
-    this._spawnExtraPeds(this.shenzhenRects, 16);
+    this._spawnExtraPeds(this.extraRects, 30);
+    this._spawnExtraPeds(this.shenzhenRects, 8);
   }
 
   // 在给定街区集合里布置一批行人（每个城区独立调用，互不摊薄）。

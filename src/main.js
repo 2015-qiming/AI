@@ -39,7 +39,14 @@ import { RobberySystem } from './robbery.js';
 import { ReportSystem } from './report.js';
 import { AICitizenBrain } from './ai.js';
 import { KidnapSystem } from './kidnap.js';
-import { MilitarySystem, FACTIONS as MILITARY_FACTIONS } from './military.js';
+import { MilitarySystem, FACTIONS as MILITARY_FACTIONS, NEON_CAMP_GATE } from './military.js';
+import { createSpaceProgram } from './space.js';
+import { createMarsSurface, MARS_GRAVITY, MARS_JUMP } from './mars.js';
+// 自己加的世界高楼：只改 src/customgiants.js 里的 CUSTOM_GIANTS 数组即可。
+import {
+  CUSTOM_GIANTS, registerCustomGiants, planCustomGiants, createCustomGiant,
+  customGiantRadiusAt, customGiantLabels, customDistrictLayout,
+} from './customgiants.js';
 
 const ROBBERY_LABEL = { shop: '收银台', npc: '路人', ped: '行人', car: '车辆' };
 
@@ -94,6 +101,12 @@ export async function boot() {
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.06, 1500);
   const CAM_FAR_GROUND = perfMode ? 1000 : (lowSpec ? 900 : 1500);
   const CAM_FAR_FLY = perfMode ? 2400 : (lowSpec ? 2200 : 4400);
+  // 卫星模式：一览整个地区，不裁剪远处几何 / 不受雾限制。
+  const CAM_FAR_SAT = 24000;
+  const SAT_MIN_HEIGHT = 160;
+  const SAT_MAX_HEIGHT = 9000;
+  let satSavedFog = 0.00105;
+  let satSavedShadow = true;
 
   const vmScene = new THREE.Scene();
   // 一个装备架同时承载叠加相机和武器模型。每帧把装备架
@@ -172,6 +185,8 @@ export async function boot() {
   await frame();
   const layout = computeLayout();
   const R = mulberry32(20261128);
+  // 把 CUSTOM_GIANTS 里的新楼注册进通用骨架，之后才能选址/建模。
+  registerCustomGiants();
   // 出生点只在这里定义一次，方便警察局选在离玩家起始街道
   // 合理的巡逻距离处。
   const spawnPoint = {
@@ -223,11 +238,23 @@ export async function boot() {
   // 深圳市中心：山后城以东的独立城区，四座 1:1 深圳地标分布在河两岸。
   // 地标选址在深圳自己的街区网格上，避开河道与彼此。
   const shenzhenSpecs = planShenzhenLandmarks(R, []);
+  // 自己加的世界高楼：按配置里的 district 分到三个城区各自选址，
+  // 避开已占用的地标街区；没填配置时这里返回空数组，不影响原游戏。
+  const customMainSpecs = planCustomGiants('main', layout, R, zones);
+  const satInfo = customDistrictLayout('satellite');
+  const customSatSpecs = planCustomGiants('satellite', satInfo.layout, R,
+    [...satelliteOccupied, ...eiffelSpecs.map((s) => spreadZone(s, 24))], satInfo.center);
+  const szInfo = customDistrictLayout('shenzhen');
+  const customShenzhenSpecs = planCustomGiants('shenzhen', szInfo.layout, R,
+    shenzhenSpecs.map((s) => spreadZone(s)), szInfo.center);
+  const customSpecs = [...customMainSpecs, ...customSatSpecs, ...customShenzhenSpecs];
+  zones.push(...customMainSpecs.map((s) => spreadZone(s)));
   // 地铁站预留地块：每座高楼正门外 4~52 米留给站厅与站台，
   // 城市生成时这些地块不再盖普通建筑，避免出入口被墙堵死。
   const metroSpecs = [
     ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
     ...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs,
+    ...customSpecs,
   ];
   const stationRect = (s) => ({
     x0: s.doorX - 16, x1: s.doorX + 16, z0: s.z1 + 4, z1: s.z1 + 52,
@@ -236,21 +263,22 @@ export async function boot() {
   const satelliteStationReserves = metroSpecs.filter((s) => s.z1 < WORLD.mountain.z).map(stationRect);
   // 警察局总部：在出生点巡逻范围内选一块空地。会作为
   // 真实建筑绘制，带车库前坪，并在城市中预留该地块。
-  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs];
+  const giantSpecs = [...skytreeSpecs, ...taipeiSpecs, ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs, ...customSpecs];
   const policeStationSpec = planPoliceStation(layout, spawnPoint, [
     ...zones, ...interiorSpecs, ...towerSpecs, ...landmarkSpecs,
     ...cantonSpecs, ...shanghaiSpecs, ...pearlSpecs, ...burjSpecs,
-    ...skytreeSpecs, ...taipeiSpecs,
+    ...skytreeSpecs, ...taipeiSpecs, ...customMainSpecs,
   ]);
   const bigBuildings = [
     ...towerSpecs, ...landmarkSpecs, ...cantonSpecs, ...shanghaiSpecs,
-    ...pearlSpecs, ...burjSpecs, ...skytreeSpecs, ...taipeiSpecs,
+    ...pearlSpecs, ...burjSpecs, ...skytreeSpecs, ...taipeiSpecs, ...customMainSpecs,
   ];
   const keptInteriors = interiorSpecs.filter((s) =>
     !bigBuildings.some((t) => towerOverlap(s, t)) && !towerOverlap(s, policeStationSpec.reserve));
   const allFootprints = [...keptInteriors, ...bigBuildings, policeStationSpec.reserve, ...stationReserves];
   const city = createCity(scene, layout, R, {
     interiors: allFootprints,
+    eastGate: NEON_CAMP_GATE,   // 东墙给霓虹军营留门洞，出城可达
     onProgress: (p) => setProgress(0.25 + p * 0.55, '搭建建筑…'),
   });
   const colliders = city.colliders;
@@ -269,7 +297,7 @@ export async function boot() {
   await frame();
   // 山后城给迁来的地标与它们的地铁站留出空地，避免普通建筑穿过塔楼大堂或站台。
   const city2 = createSatelliteCity(scene, [
-    ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs,
+    ...petronasSpecs, ...wtcSpecs, ...kingdomSpecs, ...eiffelSpecs, ...customSatSpecs,
     ...satelliteStationReserves,
   ]);
   for (const c of city2.colliders) colliders.push(c);
@@ -286,9 +314,9 @@ export async function boot() {
   // 深圳市中心：四座深圳地标 + 地铁站预留地块不生成普通楼房。
   setProgress(0.68, '建造深圳市中心…');
   await frame();
-  const shenzhenStationReserves = shenzhenSpecs.map(stationRect);
+  const shenzhenStationReserves = [...shenzhenSpecs, ...customShenzhenSpecs].map(stationRect);
   const shenzhenCity = createShenzhen(scene, [
-    ...shenzhenSpecs, ...shenzhenStationReserves,
+    ...shenzhenSpecs, ...customShenzhenSpecs, ...shenzhenStationReserves,
   ]);
   for (const c of shenzhenCity.colliders) colliders.push(c);
   const shenzhenLights = shenzhenCity.lights || [];
@@ -320,6 +348,7 @@ export async function boot() {
     ...kingdomSpecs.map((spec) => createKingdomTower(scene, spec)),
     ...eiffelSpecs.map((spec) => createEiffelTower(scene, spec)),
     ...shenzhenSpecs.map((spec) => createShenzhenLandmark(scene, spec)),
+    ...customSpecs.map((spec) => createCustomGiant(scene, spec)),
   ];
   // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
   // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
@@ -340,6 +369,11 @@ export async function boot() {
   const kk100 = interiors.find((it) => it.isKK100) || null;
   const huarun = interiors.find((it) => it.isHuarun) || null;
   const diwang = interiors.find((it) => it.isDiwang) || null;
+  // 自定义高楼：按配置顺序取回创建后的实例（带 door / floorY / solids）。
+  const customTowers = CUSTOM_GIANTS.map((g) => {
+    const flag = `is${g.key[0].toUpperCase()}${g.key.slice(1)}`;
+    return interiors.find((it) => it.spec && it.spec.shape === g.key && it[flag]) || null;
+  }).filter(Boolean);
 
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
@@ -444,7 +478,7 @@ export async function boot() {
   });
   player.reset(startX, startZ, 0);
   // 建筑内地面是室内楼板，建筑外是街道高度；乘电梯下到地铁站时地面是地下站台。
-  player.floorY = (x, z) => {
+  const earthFloorY = (x, z) => {
     // 高楼楼顶平台上的地面是平台高度，不是街道。
     if (state.floorY > 0.5) return state.floorY;
     // 地下站台：只在购票后乘电梯下站时生效，站台四壁由 subwaySystem.solids 阻挡。
@@ -457,6 +491,7 @@ export async function boot() {
     const it = insideAny({ x, z });
     return it ? 0.12 : 0;
   };
+  player.floorY = earthFloorY;
 
   // ---- 室内 / 室外切换
   // 玩家穿过门时，活动碰撞集合在城市（不能挡门）
@@ -562,8 +597,15 @@ export async function boot() {
 
   // ------------------------------------------------------------------ 状态
   const state = {
-    mode: 'foot',          // 'foot' | 'driving'
+    mode: 'foot',          // 'foot' | 'driving' | 'flying' | 'spaceflight' | ...
+    planet: 'earth',       // 'earth' | 'mars' | 'station' — 外星球 / 空间站暂停地球侧 AI
+    destOpen: false,       // 载人火箭目的地面板
     viewMode: 'third',     // 'third' | 'first' — 车辆 / 飞机内也使用
+    satellite: false,      // 卫星俯瞰模式：无雾 / 无距离剔除 / 可缩放平移
+    satTarget: new THREE.Vector3(0, 0, -1150), // 卫星镜头中心（三城 + 山 + 机场的地理中心）
+    satHeight: 3600,       // 卫星镜头高度：默认能一眼看全主城→深圳
+    satYaw: 0,             // 卫星地图绕 Y 轴旋转
+    satFollow: false,      // 是否跟随玩家 / 当前载具
     lookOffset: 0,         // 第一人称驾车时的转头
     interior: null,        // 当前进入的室内空间，在室外时为 null
     floorY: 0,             // 站在高楼 / 地标观景台上时大于 0
@@ -577,6 +619,7 @@ export async function boot() {
     wantedTimer: 0,
     cash: 1250,
     stolenCash: 0,         // 未洗白的赃款；被捕时没收
+    faction: null,         // 玩家加入的城邦阵营（在军营参军后设置）
     time: 18.5,            // 小时 0-24
     dayLength: 1300,        // 一整天对应的秒数
     hp: 100,
@@ -624,6 +667,8 @@ export async function boot() {
     ['kk100', '京基100站', kk100],
     ['huarun', '华润大厦站', huarun],
     ['diwang', '地王大厦站', diwang],
+    ...customTowers.filter((t) => CUSTOM_GIANTS.find((g) => g.key === t.spec.shape)?.district === 'main')
+      .map((t, i) => [`custom${i}`, `${t.name}站`, t]),
     ['airport_shenzhen', '深圳机场站', {
       name: '深圳机场 · 航站楼', door: { x: WORLD.airfield3.x0 - 5, z: WORLD.airfield3.z + 34 },
     }],
@@ -636,6 +681,24 @@ export async function boot() {
 
   // 「被抓」统一入口：恢复生命、清除通缉并送回起点。
   function arrestPlayer(reason = '被警方逮捕') {
+    // 被抓统一送回地球：火星 / 空间站重力、碰撞体与未完成的航行都要复位。
+    if (state.planet === 'mars' || state.planet === 'station' || state.mode === 'spaceflight') {
+      state.planet = 'earth';
+      state.mode = 'foot';
+      player.gravity = 26;
+      player.jumpV = 8.4;
+      player.floorY = earthFloorY;
+      player.colliders = activeColliders.current;
+      space.stationFrozen = false;
+      space.crew.atMars = false;
+      space.crew.atStation = false;
+      if (space.crew.phase !== 'idle') {
+        space.crew.phase = 'idle';
+        space.crew.destination = null;
+        space.crewRocket.position.copy(space.crewPad);
+        space.crewRocket.userData.flame.visible = false;
+      }
+    }
     state.hp = 100;
     state.wanted = 0;
     state.wantedTimer = 0;
@@ -790,18 +853,159 @@ export async function boot() {
   // ------------------------------------------------------------------ 军队 / 城市战争
   // 三座城市作为交战城邦：平时驻军巡逻，定期互相宣战并齐射导弹。
   // 导弹命中回调复用现有的爆炸伤害链（市民 / 警察 / 车辆 / 玩家）。
+  // 炮弹瞄准三座城市真实的道路交叉口，命中会落在路面上炸伤行人与车辆。
+  const roadTargets = {
+    neon: layout.roadLines.flatMap((x) => layout.roadLines.map((z) => ({ x, z }))),
+    highland: city2.roadLines.flatMap((lx) => city2.roadLines.map((lz) => ({
+      x: WORLD.city2.cx + lx, z: WORLD.city2.cz + lz,
+    }))),
+    shenzhen: shenzhenCity.roadLines.flatMap((lx) => shenzhenCity.roadLines.map((lz) => ({
+      x: WORLD.shenzhen.cx + lx, z: WORLD.shenzhen.cz + lz,
+    }))),
+  };
   const military = new MilitarySystem(scene, {
     lowSpec,
+    roadTargets,
     onToast: (msg, kind, ms) => hud.toast(msg, kind, ms),
-    onImpact: (center, radius, damage, fromId, toId) => {
+    onImpact: (center, radius, damage, fromId, toId, kind = 'missile') => {
       const fromName = MILITARY_FACTIONS.find((f) => f.id === fromId)?.name || '敌军';
-      explodeAt(center, radius, Math.round(damage * 0.8), `${fromName}的导弹轰炸`, Math.round(damage * 1.4));
+      const label = kind === 'bomb' ? '炮弹轰炸' : '导弹轰炸';
+      explodeAt(center, radius, Math.round(damage * 0.8), `${fromName}的${label}`, Math.round(damage * 1.4));
+    },
+    // 突击兵命中玩家：接入统一伤害入口
+    onHitPlayer: (dmg, reason) => damagePlayer(dmg, reason || '中弹！'),
+    // 突击刷兵点：在玩家附近找道路上的空地，避免刷进建筑里
+    assaultSpawnSpot: (target, radius) => {
+      const lines = layout.roadLines;
+      const edge = (layout.roadW || 20) * 0.5 + 1.8;
+      for (let tries = 0; tries < 14; tries++) {
+        const ang = Math.random() * Math.PI * 2;
+        const px = target.x + Math.cos(ang) * radius;
+        const pz = target.z + Math.sin(ang) * radius;
+        // 吸附到最近的纵向或横向道路
+        let lx = lines[0], lz = lines[0], dx = Infinity, dz = Infinity;
+        for (const L of lines) {
+          const ax = Math.abs(L - px), az = Math.abs(L - pz);
+          if (ax < dx) { dx = ax; lx = L; }
+          if (az < dz) { dz = az; lz = L; }
+        }
+        const x = dz <= dx ? px : lx + (Math.random() < 0.5 ? -edge : edge);
+        const z = dz <= dx ? lz + (Math.random() < 0.5 ? -edge : edge) : pz;
+        let blocked = false;
+        for (const c of colliders) {
+          if (x > c.x0 - 1 && x < c.x1 + 1 && z > c.z0 - 1 && z < c.z1 + 1) { blocked = true; break; }
+        }
+        if (!blocked) return { x, z };
+      }
+      return null;
     },
   });
 
-  // M：宣战 / 停火；J：从离玩家最近的城市向另一座城市发射一枚导弹。
+  // 三座军营接入导航：按 N 搜索「军营 / 军队 / 基地」即可规划路线。
+  nav.addCamps(military.factions.map((f) => ({
+    id: f.id, name: f.name, short: f.short, x: f.camp.x, z: f.camp.z,
+  })));
+
+  // 火星地表在远离地球世界的坐标上，玩家落到火星后才切换重力 / 碰撞体。
+  const mars = createMarsSurface(scene, { lowSpec });
+
+  // 航天发射场：军营以东的空地，火箭从这里飞向天空中的空间站。
+  // 塔架 / 厂房加入碰撞体，进场公路保持畅通；导航可直接搜「发射场 / 火星」。
+  const space = createSpaceProgram(scene, {
+    lowSpec,
+    mars,
+    onToast: (msg, kind, ms) => hud.toast(msg, kind, ms),
+    onCrewArrive: (destination) => {
+      if (destination === 'mars') {
+        state.planet = 'mars';
+        state.mode = 'foot';
+        state.interior = null;
+        state.floorY = 0;
+        player.colliders = mars.colliders;
+        player.floorY = mars.floorY;
+        player.gravity = MARS_GRAVITY;
+        player.jumpV = MARS_JUMP;
+        mars.placePlayer(player);
+        state.yaw = player.yaw + Math.PI;
+        hud.toast('🔴 火星地表 · 走到着陆火箭旁按 E 可返回地球', 'good', 5200);
+      } else if (destination === 'station') {
+        state.planet = 'station';
+        state.mode = 'foot';
+        state.interior = null;
+        state.floorY = 0;
+        player.colliders = [];               // 站上没有城市碰撞体
+        player.floorY = () => space.stationFloorY();
+        player.gravity = 3.2;                // 微重力：走起来更飘
+        player.jumpV = 3.2;
+        space.placePlayerOnStation(player);
+        state.yaw = player.yaw + Math.PI;
+        hud.toast('🛰 空间站 · 观景甲板可自由行走，回到飞船旁按 E 返航', 'good', 5200);
+      } else {
+        state.planet = 'earth';
+        state.mode = 'foot';
+        state.interior = null;
+        state.floorY = 0;
+        player.colliders = activeColliders.current;
+        player.floorY = earthFloorY;
+        player.gravity = 26;
+        player.jumpV = 8.4;
+        player.position.set(space.site.x + 30, 0, space.site.z + 18);
+        player.velocity.set(0, 0, 0);
+        player.yaw = Math.PI;
+        player.group.visible = true;
+        state.yaw = player.yaw + Math.PI;
+        hud.toast('🌍 已返回地球 · 发射场就在你面前', 'good', 4200);
+      }
+    },
+  });
+  colliders.push(...space.colliders);
+  nav.addLaunchSite({
+    x: space.site.x, z: space.site.z, name: '航天发射场',
+    connectTo: { x: military.factions[0].camp.x, z: military.factions[0].camp.z },
+  });
+  hud.landmarks.push({ x: space.site.x, z: space.site.z, label: '发射场', color: '#7dd3fc' });
+  hud.landmarks.push({ x: space.stationPos.x, z: space.stationPos.z, label: '空间站', color: '#9de8ff' });
+
+  // 三座军营的营房也纳入可进入室内（门口按 W 走入）
+  for (const f of military.factions) if (f.barracks) interiors.push(f.barracks);
+
+  // 在军营平台范围内按 E 即可参军 / 退军（不要求挤进营房、站到作战桌前）。
+  // 导航终点在营房正中，玩家下车后离作战桌仍有几米，旧判定太苛刻导致「进不去」。
+  const nearRecruit = (p) => {
+    let best = null, bestD = Infinity;
+    for (const f of military.factions) {
+      const b = f.barracks;
+      if (!b || !b.recruit) continue;
+      const dc = Math.hypot(p.x - f.campX, p.z - f.campZ); // 到营房中心
+      const dr = Math.hypot(p.x - b.recruit.position.x, p.z - b.recruit.position.z);
+      if (dc < 26 || dr < 12) {
+        const score = Math.min(dc, dr);
+        if (score < bestD) { bestD = score; best = b; }
+      }
+    }
+    return best;
+  };
+  function recruitAt(barracks) {
+    const id = barracks.recruit?.factionId;
+    if (!id) return;
+    if (state.faction === id) {
+      state.faction = null;
+      hud.toast('你已退出军队', 'gold', 2400);
+    } else {
+      state.faction = id;
+      const name = military.factions.find((f) => f.id === id)?.name || id;
+      hud.toast(`🎖 你已加入 ${name} 军队 · J 键从本方发射导弹`, 'gold', 3400);
+    }
+  }
+
+  // M：宣战 / 停火；J：从所属城邦（未参军则最近的城市）发射导弹。
   function toggleWar() {
     if (!state.started) return;
+    if (state.faction && military.status().phase !== 'war') {
+      const side = military.factions.find((f) => f.id === state.faction);
+      const other = military.factions.find((f) => f.id !== state.faction);
+      if (side && other) { military.declareWar(side.id, other.id); return; }
+    }
     military.toggleWar();
   }
   function launchPlayerMissile() {
@@ -809,15 +1013,98 @@ export async function boot() {
     const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
       ? state.currentCar.position : player.position;
     const list = military.factions;
-    const nearest = list.slice().sort((a, b) =>
-      Math.hypot(a.campX - focus.x, a.campZ - focus.z) - Math.hypot(b.campX - focus.x, b.campZ - focus.z))[0];
-    const target = list.find((f) => f !== nearest);
-    const res = military.launchMissile(nearest.id, target.id);
+    let source = state.faction ? list.find((f) => f.id === state.faction) : null;
+    if (!source) source = list.slice().sort((a, b) =>
+      Math.hypot(a.camp.x - focus.x, a.camp.z - focus.z) - Math.hypot(b.camp.x - focus.x, b.camp.z - focus.z))[0];
+    const target = list.find((f) => f !== source && f.strength > 0) || list.find((f) => f !== source);
+    if (!source || !target) return;
+    const res = military.launchMissile(source.id, target.id);
     if (!res.ok) hud.toast(res.reason, 'bad', 2000);
-    else hud.toast(`🚀 ${nearest.name} 向 ${target.name} 发射导弹 · ${Math.round(res.distance)} 米`, 'gold', 3200);
+    else hud.toast(`🚀 ${source.name} 向 ${target.name} 发射导弹 · ${Math.round(res.distance)} 米`, 'gold', 3200);
+  }
+  // Y：在发射场平台发射火箭，飞向空间站对接。
+  function launchRocket() {
+    if (!state.started) return;
+    const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
+      ? state.currentCar.position : player.position;
+    if (!space.nearPad(focus, 90)) {
+      hud.toast('请前往航天发射场（导航搜「发射场」）再发射火箭', 'bad', 2800);
+      return;
+    }
+    const res = space.launch();
+    if (!res.ok) hud.toast(res.reason, 'bad', 2400);
+  }
+  // 载人火箭目的地面板：发射场按 E 打开，选择火星或空间站。
+  const destPanel = el('destPanel');
+  const destGrid = el('destGrid');
+  function openDestinationPanel() {
+    if (state.destOpen || !state.started) return;
+    state.destOpen = true;
+    destGrid.innerHTML = '';
+    for (const [dest, title, sub, icon] of [
+      ['mars', '火星 · 阿瑞斯基地', '低重力地表探索 · 红色荒原与加压穹顶', '🔴'],
+      ['station', '近地空间站', '轨道观景甲板 · 看地球与太阳帆板', '🛰'],
+    ]) {
+      const b = document.createElement('button');
+      b.className = 'ticket-btn dest-btn';
+      b.innerHTML = `<div><div class="route">${icon} ${title}</div><div class="meta">${sub}</div></div>` +
+        `<div class="price">${dest === 'mars' ? '1' : '2'}</div>`;
+      b.addEventListener('click', () => chooseDestination(dest));
+      destGrid.appendChild(b);
+    }
+    destPanel.classList.add('show');
+    input.down.clear();
+    if (!touch.enabled && document.pointerLockElement) document.exitPointerLock();
+  }
+  function closeDestinationPanel(relock = true) {
+    if (!state.destOpen) return;
+    state.destOpen = false;
+    destPanel.classList.remove('show');
+    input.down.clear();
+    if (!touch.enabled && state.started && relock && document.pointerLockElement !== renderer.domElement) {
+      try {
+        const req = renderer.domElement.requestPointerLock();
+        if (req && typeof req.catch === 'function') req.catch(() => {});
+      } catch (_) { /* 忽略 */ }
+    }
+  }
+  function chooseDestination(destination) {
+    closeDestinationPanel(false);
+    boardCrewRocket(destination);
+  }
+
+  // E：在载人火箭旁登船，飞往火星 / 空间站 / 从外星球返回地球。
+  function boardCrewRocket(destination) {
+    if (!state.started || state.mode !== 'foot') return;
+    const res = space.boardCrew(destination);
+    if (!res.ok) { hud.toast(res.reason, 'bad', 2400); return; }
+    cancelNav();
+    // 去程切到目的地以暂停地球侧 AI；返航途中保持当前外星球状态。
+    if (destination !== 'earth') state.planet = destination;
+    state.mode = 'spaceflight';
+    state.currentCar = null;
+    state.interior = null;
+    player.group.visible = false;
+  }
+  // X：呼叫 / 停止敌军突击。大批敌兵冲向玩家，玩家英勇还击。
+  function toggleAssault() {
+    if (!state.started) return;
+    const inVehicle = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar;
+    // 开车 / 飞行时敌人会冲向载具，但玩家无法在载具里对枪——提示下车作战。
+    if (inVehicle && !military.assault.active) {
+      hud.toast('请下车作战：步行才能用武器还击敌军', 'bad', 2600);
+      return;
+    }
+    const focus = inVehicle ? state.currentCar.position : player.position;
+    military.toggleAssault(focus, state.faction);
   }
   state.toggleWar = toggleWar;
   state.launchMissile = launchPlayerMissile;
+  state.launchRocket = launchRocket;
+  state.openDestinationPanel = openDestinationPanel;
+  state.closeDestinationPanel = closeDestinationPanel;
+  state.boardCrewRocket = boardCrewRocket;
+  state.toggleAssault = toggleAssault;
 
   // ------------------------------------------------------------------ 市民 AI
   // 附近市民的「巡逻 / 抢劫玩家」意图由服务端智谱 GLM 定期给出，
@@ -1026,9 +1313,13 @@ export async function boot() {
       const t = raySphere(from, dir, new THREE.Vector3(c.position.x, 0.8, c.position.z), 1.7);
       if (t !== null && t < carDist) { carDist = t; carHit = c; }
     }
+    // 敌军突击兵：战场目标，命中不触发市民报警 / 通缉。
+    // 只在建筑与车辆未挡住的距离内检测，避免隔墙打中人。
+    const assaultHit = military.raycastAssault(from, dir, Math.min(hitDist, carDist));
 
     let end;
-    if (copHit) end = from.clone().addScaledVector(dir, copDist);
+    if (assaultHit) end = from.clone().addScaledVector(dir, assaultHit.dist);
+    else if (copHit) end = from.clone().addScaledVector(dir, copDist);
     else if (npcHit) end = from.clone().addScaledVector(dir, npcDist);
     else if (pedHit) end = from.clone().addScaledVector(dir, pedDist);
     else if (carHit) end = from.clone().addScaledVector(dir, carDist);
@@ -1036,7 +1327,11 @@ export async function boot() {
 
     // 直接命中的伤害
     let violent = false;
-    if (copHit) {
+    if (assaultHit) {
+      const res = military.damageAssault(assaultHit.unit, dmg);
+      flash();
+      if (res.killed) hud.toast('击倒敌军士兵！', 'good', 1100);
+    } else if (copHit) {
       copHit.damage(dmg);
       violent = true;
       if (!copHit.downed) {
@@ -1091,6 +1386,12 @@ export async function boot() {
     }
     for (const cop of cops.list) {
       if (cop.alive && within(cop.position)) cop.damage(damage);
+    }
+    // 范围爆炸同样能杀伤敌军突击兵
+    if (military && military.assault.active) {
+      for (const u of military.assaultUnits.slice()) {
+        if (u.state !== 'dead' && within({ x: u.x, z: u.z })) military.damageAssault(u, damage);
+      }
     }
     for (const c of cars) {
       if (!within(c.position)) continue;
@@ -1332,11 +1633,21 @@ export async function boot() {
     // 战况面板：三城兵力 / 导弹 / 交战双方
     {
       const ms = military.status();
+      const as = ms.assault || { active: false };
+      const ss = space.status();
+      const warHint = `E 登船选目的地 · X 突击 · M 宣战 · J 导弹 · Y 无人火箭${ss.inFlight ? '（飞行中）' : ''}`;
+      if (el('warHint').textContent !== warHint) el('warHint').textContent = warHint;
       const hudPanel = el('warHud');
-      hudPanel.classList.toggle('war', ms.phase === 'war');
-      el('warTag').textContent = ms.phase === 'war'
-        ? `⚔ 交战中 ${Math.floor(ms.war.elapsed / 60)}:${String(ms.war.elapsed % 60).padStart(2, '0')}`
-        : ms.phase === 'ceasefire' ? '🕊 停火整顿' : '⚑ 和平时期';
+      hudPanel.classList.toggle('war', ms.phase === 'war' || as.active);
+      el('warTag').textContent = as.active
+        ? `⚔ ${as.enemy}突击 · 第 ${as.wave} 波`
+        : ms.phase === 'war'
+          ? `⚔ 交战中 ${Math.floor(ms.war.elapsed / 60)}:${String(ms.war.elapsed % 60).padStart(2, '0')}`
+          : ms.phase === 'ceasefire' ? '🕊 停火整顿' : '⚑ 和平时期';
+      if (state.faction) {
+        const mine = ms.factions.find((f) => f.id === state.faction);
+        if (mine) el('warTag').textContent += ` · 你:${mine.short}`;
+      }
       const holder = el('warFactions');
       if (holder.children.length !== ms.factions.length) {
         holder.innerHTML = ms.factions.map((f) =>
@@ -1350,13 +1661,43 @@ export async function boot() {
         row.querySelector('.bar i').style.width = `${f.strength}%`;
         row.querySelector('.pct').textContent = `${f.strength}%`;
       }
-      el('warVs').innerHTML = ms.war
-        ? `<span style="color:${ms.war.a.color}">${ms.war.a.short}</span> ` +
-          `<span>${ms.war.a.strength}</span><span class="vs">VS</span>` +
-          `<span>${ms.war.b.strength}</span> <span style="color:${ms.war.b.color}">${ms.war.b.short}</span>` +
-          `<span style="margin-left:auto;color:#ff9b6a">导弹 ${ms.missilesInFlight}</span>`
-        : `<span style="color:#7fa0b6">下次可能开战：${ms.nextWarIn === null ? '关闭' : ms.nextWarIn + 's'}</span>` +
-          `<span style="margin-left:auto;color:#7fa0b6">已交战 ${ms.warsFought} 次</span>`;
+      const inf = ms.infantry || { marching: 0, fighting: 0, dead: 0 };
+      const infTxt = (inf.marching || inf.fighting || inf.dead)
+        ? ` · 🪖<span style="color:#ffd27d">步兵 ${inf.fighting + inf.marching}${inf.dead ? ` (阵亡${inf.dead})` : ''}</span>` : '';
+      el('warVs').innerHTML = as.active
+        ? `<span style="color:${as.enemyColor || '#ff6b6b'}">敌军 ${as.alive}</span>` +
+          `<span class="vs">VS</span><span>你</span>` +
+          `<span style="margin-left:auto;color:#7dffb0">歼敌 ${as.killed}</span>`
+        : ms.war
+          ? `<span style="color:${ms.war.a.color}">${ms.war.a.short}</span> ` +
+            `<span>${ms.war.a.strength}</span><span class="vs">VS</span>` +
+            `<span>${ms.war.b.strength}</span> <span style="color:${ms.war.b.color}">${ms.war.b.short}</span>` +
+            `<span style="margin-left:auto;color:#ff9b6a">导弹 ${ms.missilesInFlight}</span>` +
+            `<span style="color:#ff9b6a">路面 ${ms.streetStrikes}</span>` + infTxt
+          : `<span style="color:#7fa0b6">下次可能开战：${ms.nextWarIn === null ? '关闭' : ms.nextWarIn + 's'}</span>` +
+            `<span style="margin-left:auto;color:#7fa0b6">已交战 ${ms.warsFought} 次</span>`;
+    }
+
+    // 当前星球 / 航行状态
+    {
+      const panel = el('planetHud');
+      let tag = '🌍 地球', hint = '发射场按 E 登船去火星 / 空间站';
+      if (state.mode === 'spaceflight') {
+        const cs = space.status().crew;
+        tag = cs.destination === 'mars' ? '🚀 前往火星'
+          : cs.destination === 'station' ? '🚀 前往空间站' : '🚀 返回地球';
+        hint = cs.phase === 'flight' ? `航行 ${Math.round(cs.progress * 100)}%` : '倒计时中';
+      } else if (state.planet === 'mars') {
+        tag = '🔴 火星地表';
+        hint = mars.nearRocket(player.position, 18) ? 'E 登船返航' : '探索 · 回到火箭返航';
+      } else if (state.planet === 'station') {
+        tag = '🛰 空间站';
+        hint = space.nearCrewRocket(player.position, 18) ? 'E 登船返航' : '甲板漫步 · 回飞船返航';
+      }
+      if (el('planetTag').textContent !== tag) el('planetTag').textContent = tag;
+      if (el('planetHint').textContent !== hint) el('planetHint').textContent = hint;
+      panel.classList.toggle('mars', state.planet === 'mars');
+      panel.classList.toggle('station', state.planet === 'station');
     }
 
     // 时钟
@@ -1366,7 +1707,8 @@ export async function boot() {
 
     // 根据位置显示区域名
     const pos = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
-    const name = districtName(pos, layout);
+    const name = state.planet === 'mars' ? '火星 · 阿瑞斯基地'
+      : state.planet === 'station' ? '近地空间站 · 观景甲板' : districtName(pos, layout);
     if (name !== state.lastDistrict) {
       state.lastDistrict = name;
       el('district').textContent = name;
@@ -1759,6 +2101,10 @@ export async function boot() {
   state.taxiAction = tryTaxiAction;
 
   function tryToggleVehicle() {
+    if (state.mode === 'spaceflight') {
+      hud.toast('火箭航行中 · 抵达后自动出舱', 'bad', 1800);
+      return;
+    }
     // 打车：坐 AI 司机开的车，到站前不能跳车，到站后按 F 下车付费
     if (state.mode === 'taxi_ride') {
       const res = taxiSystem.finishRide();
@@ -2087,6 +2433,11 @@ export async function boot() {
       hud.toast(state.viewMode === 'first' ? '座舱视角' : '追尾视角');
       return;
     }
+    if (state.mode === 'spaceflight') {
+      state.viewMode = state.viewMode === 'first' ? 'third' : 'first';
+      hud.toast(state.viewMode === 'first' ? '舷窗视角' : '追尾视角');
+      return;
+    }
     if (state.mode === 'driving') {
       // 驾驶舱视角：司机沿车辆自身朝向看出去，并开启
       // 挡风玻璃 HUD，让转向时路线依然可读。
@@ -2116,7 +2467,79 @@ export async function boot() {
     hud.toast(state.viewMode === 'first' ? '第一人称'
       : state.viewMode === 'front' ? '第三人称 · 正面' : '第三人称 · 背后');
   }
+
+  // ------------------------------------------------------------------ 卫星模式
+  // 俯瞰整个地区：拉高相机、关雾、放开距离剔除。WASD/方向键平移地图，
+  // 滚轮缩放（放大能看清街道、缩小能看全三城），Q/E 旋转地图，F 跟随玩家。
+  function toggleSatellite(force) {
+    const on = force === undefined ? !state.satellite : !!force;
+    if (on === state.satellite) return;
+    state.satellite = on;
+    if (on) {
+      // 保存进入前的雾密度，退出后恢复昼夜系统设定的值。
+      satSavedFog = scene.fog ? scene.fog.density : 0.00105;
+      // 把镜头对准当前所在的城区，而不是永远从世界中心开始。
+      const focus = (state.mode === 'driving' || state.mode === 'flying' || state.mode === 'taxi_ride') && state.currentCar
+        ? state.currentCar.position : player.position;
+      state.satTarget.set(focus.x, 0, focus.z);
+      state.satYaw = 0;
+      state.satFollow = false;
+      hideViewmodel();
+      // 切到高清：恢复满分辨率 + 开启阴影（俯瞰全城时距离远，阴影开销可控）。
+      satSavedShadow = renderer.shadowMap.enabled;
+      renderer.shadowMap.enabled = true;
+      applyRenderSize();
+      hud.toast('🛰 卫星模式（高清）· WASD 平移 · 滚轮缩放 · Q/E 旋转 · F 跟随 · O 退出', 'good', 4200);
+    } else {
+      if (scene.fog) scene.fog.density = satSavedFog;
+      // 恢复进入前的画质档位与分辨率
+      renderer.shadowMap.enabled = satSavedShadow;
+      applyRenderSize();
+      hud.toast('已退出卫星模式');
+    }
+  }
+  function satPan(dt) {
+    if (!state.satellite) return;
+    // 平移速度随高度缩放：俯瞰全城时快，贴近街道时慢，手感一致。
+    const speed = Math.max(45, state.satHeight * 0.55) * dt
+      * (input.isDown('ShiftLeft') || input.isDown('ShiftRight') ? 3 : 1);
+    let fx = 0, fz = 0;
+    if (input.isDown('KeyW') || input.isDown('ArrowUp')) fz -= 1;
+    if (input.isDown('KeyS') || input.isDown('ArrowDown')) fz += 1;
+    if (input.isDown('KeyA') || input.isDown('ArrowLeft')) fx -= 1;
+    if (input.isDown('KeyD') || input.isDown('ArrowRight')) fx += 1;
+    fx += input.axisX; fz += input.axisY; // 触屏摇杆也可平移
+    if (fx || fz) {
+      state.satFollow = false;
+      const y = state.satYaw, c = Math.cos(y), s = Math.sin(y);
+      // 屏幕上方 = -Z（随地图旋转），屏幕右方 = +X
+      state.satTarget.x += (fx * c - fz * s) * speed;
+      state.satTarget.z += (fx * s + fz * c) * speed;
+      const L = WORLD.worldLimit;
+      state.satTarget.x = THREE.MathUtils.clamp(state.satTarget.x, -L, L);
+      state.satTarget.z = THREE.MathUtils.clamp(state.satTarget.z, -L, L);
+    }
+    if (input.isDown('KeyQ')) state.satYaw -= dt * 0.9;
+    if (input.isDown('KeyE')) state.satYaw += dt * 0.9;
+    if (input.pressed('KeyF')) {
+      state.satFollow = !state.satFollow;
+      hud.toast(state.satFollow ? '卫星镜头：跟随玩家' : '卫星镜头：自由移动');
+    }
+    if (state.satFollow) {
+      const focus = (state.mode === 'driving' || state.mode === 'flying' || state.mode === 'taxi_ride') && state.currentCar
+        ? state.currentCar.position : player.position;
+      state.satTarget.x = focus.x;
+      state.satTarget.z = focus.z;
+    }
+  }
   window.addEventListener('keydown', (e) => {
+    // 载人火箭目的地面板：1 火星 / 2 空间站 / Esc 关闭
+    if (state.destOpen) {
+      if (e.code === 'Escape') { e.preventDefault(); closeDestinationPanel(); }
+      else if (e.code === 'Digit1' || e.code === 'Numpad1') { e.preventDefault(); chooseDestination('mars'); }
+      else if (e.code === 'Digit2' || e.code === 'Numpad2') { e.preventDefault(); chooseDestination('station'); }
+      return;
+    }
     // 打车目的地面板：Esc 关闭（打开时屏蔽其它按键）
     if (rideOpen) {
       if (e.code === 'Escape') { e.preventDefault(); closeRidePanel(); }
@@ -2147,7 +2570,21 @@ export async function boot() {
     }
     // 文本框获得焦点时，输入绝不能驱动角色。
     if (state.chatOpen || state.navOpen) return;
-    if (e.code === 'KeyN') { openNav(); return; }
+    // 卫星模式：O / Esc 退出；其余功能键屏蔽，避免俯瞰时误触开车 / 抢劫等。
+    // 移动 WASD、旋转 Q/E、跟随 F 仍由输入层采集，在 satPan 里统一处理。
+    if (state.satellite) {
+      if (e.code === 'KeyO' || e.code === 'Escape') { e.preventDefault(); toggleSatellite(false); return; }
+      if (['KeyF', 'KeyV', 'KeyN', 'KeyC', 'KeyT', 'KeyH', 'KeyG', 'KeyR', 'KeyK', 'KeyL',
+        'KeyB', 'KeyM', 'KeyJ', 'KeyY', 'KeyX', 'KeyZ', 'Enter', 'NumpadEnter',
+        'Digit1', 'Digit2', 'Digit3'].includes(e.code)) return;
+    }
+    if (e.code === 'KeyO') { if (state.started) toggleSatellite(); return; }
+    if (e.code === 'KeyN') {
+      if (state.planet === 'mars' || state.planet === 'station') {
+        hud.toast('外太空暂无路网导航 · 回到飞船按 E 返航', 'gold', 2400); return;
+      }
+      openNav(); return;
+    }
     // C：打开打车（叫 AI 司机）面板。原 T 键已让给「设置早上7点」。
     if (e.code === 'KeyC') { if (state.started) openRidePanel(); return; }
     // T：把游戏内时间设为早上 7 点。
@@ -2167,9 +2604,11 @@ export async function boot() {
     if (e.code === 'KeyK') { if (state.started) doKidnap(); }
     if (e.code === 'KeyL') { if (state.started) doSilence(); }
     if (e.code === 'KeyB') { if (state.started) callPolice(); }
-    // 军队：M 宣战/停火，J 手动发射导弹
+    // 军队：M 宣战/停火，J 手动发射导弹；Y 在发射场发射航天火箭
     if (e.code === 'KeyM') { toggleWar(); return; }
     if (e.code === 'KeyJ') { launchPlayerMissile(); return; }
+    if (e.code === 'KeyY') { launchRocket(); return; }
+    if (e.code === 'KeyX') { toggleAssault(); return; }
     // 武器选择（步行时有效）
     if (e.code === 'Digit1') selectWeapon(0);
     if (e.code === 'Digit2') selectWeapon(1);
@@ -2461,9 +2900,16 @@ export async function boot() {
       renderer.domElement.requestPointerLock();
     }
   });
-  // 滚轮切换武器（仅在锁定且步行时）
+  // 滚轮：卫星模式缩放地图（无需指针锁），否则步行时切换武器。
   renderer.domElement.addEventListener('wheel', (e) => {
-    if (!state.started || state.mode !== 'foot' || document.pointerLockElement !== renderer.domElement) return;
+    if (!state.started) return;
+    if (state.satellite) {
+      e.preventDefault();
+      const k = Math.exp(THREE.MathUtils.clamp(e.deltaY, -240, 240) * 0.0015);
+      state.satHeight = THREE.MathUtils.clamp(state.satHeight * k, SAT_MIN_HEIGHT, SAT_MAX_HEIGHT);
+      return;
+    }
+    if (state.mode !== 'foot' || document.pointerLockElement !== renderer.domElement) return;
     e.preventDefault();
     selectWeapon(state.weapon + (e.deltaY > 0 ? 1 : -1));
   }, { passive: false });
@@ -2520,7 +2966,8 @@ export async function boot() {
     );
 
     // 太阳位置弧线 + 让阴影视锥始终跟着玩家
-    const target = (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
+    const target = state.mode === 'spaceflight' ? space.crew.position
+      : (state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position;
     const angle = ((state.time - 6) / 12) * Math.PI; // 6h -> 0，18h -> PI
     const elev = Math.sin(angle);
     const azim = Math.cos(angle);
@@ -2622,13 +3069,16 @@ export async function boot() {
   const maxRenderScale = lowSpec ? 0.85 : 1;
   let renderScale = maxRenderScale;
   function applyRenderSize() {
-    const dprCap = perfMode
-      ? (qualityLevel === 0 ? 0.8 : qualityLevel === 1 ? 0.7 : 0.6)
-      : (qualityLevel === 0 ? 0.9 : qualityLevel === 1 ? 0.8 : 0.7);
-    const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap) * renderScale);
+    // 卫星俯瞰要看得清建筑与道路，锁满分辨率：不受画质档位与 renderScale 降档影响。
+    const dprCap = state.satellite ? 1.5
+      : perfMode
+        ? (qualityLevel === 0 ? 0.8 : qualityLevel === 1 ? 0.7 : 0.6)
+        : (qualityLevel === 0 ? 0.9 : qualityLevel === 1 ? 0.8 : 0.7);
+    const scale = state.satellite ? 1 : renderScale;
+    const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap) * scale);
     renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    state.renderScale = +renderScale.toFixed(2);
+    state.renderScale = +scale.toFixed(2);
     state.renderDpr = +dpr.toFixed(2);
   }
   function applyQuality(level) {
@@ -2651,6 +3101,8 @@ export async function boot() {
   const _fwdCam = new THREE.Vector3();
   const _upCam = new THREE.Vector3();
   const _lookCam = new THREE.Vector3();
+  const _crewCamPos = new THREE.Vector3();
+  const _crewCamDir = new THREE.Vector3();
   const _viewFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   const clock = new THREE.Clock();
   let acc = 0;
@@ -2782,13 +3234,20 @@ export async function boot() {
     requestAnimationFrame(loop);
     // 飞行时放宽绘制距离，让巨山 / 第二机场在空中
     // 依然可见；地面时收紧以保证性能。
-    const wantFar = state.mode === 'flying' ? CAM_FAR_FLY : CAM_FAR_GROUND;
+    const wantFar = state.satellite ? CAM_FAR_SAT
+      : state.mode === 'flying' ? CAM_FAR_FLY : CAM_FAR_GROUND;
     if (camera.far !== wantFar) { camera.far = wantFar; camera.updateProjectionMatrix(); }
     // 让天空罩始终以相机为中心 — 世界足够大，飞到
     // 远处机场会把相机推出天空罩之外。
     sky.position.copy(camera.position);
+    // 卫星模式：一览全区，强制所有分块 / 组可见且关雾。
+    if (state.satellite) {
+      for (const ch of cityChunks) ch.mesh.visible = true;
+      for (const g of cullGroups) g.obj.visible = true;
+      if (scene.fog) scene.fog.density = 0;
+    }
     // 软件渲染器距离剔除（约每 6 帧一次）。
-    if (cityChunks.length && (chunkTick++ % 6) === 0) {
+    if (!state.satellite && cityChunks.length && (chunkTick++ % 6) === 0) {
       // 驾车 / 飞行时跟随当前载具，而不是隐藏的玩家模型。
       const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
         ? state.currentCar.position : player.position;
@@ -2803,7 +3262,7 @@ export async function boot() {
       }
     }
     // 远处大型组整组剔除（每 6 帧检查一次即可，不需要逐帧）。
-    if (cullGroups.length && (groupTick++ % 6) === 0) {
+    if (!state.satellite && cullGroups.length && (groupTick++ % 6) === 0) {
       const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
         ? state.currentCar.position : player.position;
       // 雾在 900 米外已遮掉大半，再远的整组建筑不必提交绘制。
@@ -2830,10 +3289,10 @@ export async function boot() {
     if (windowMs >= 2000) {
       const measured = Math.max(1, fpsWindowFrames) * 1000 / windowMs;
       state.measuredFps = Math.round(measured);
-      if (!document.hidden && measured < 42 && qualityLevel < 2) {
+      if (!document.hidden && !state.satellite && measured < 42 && qualityLevel < 2) {
         lowFpsWindows++; highFpsWindows = 0;
         if (lowFpsWindows >= 2) { applyQuality(qualityLevel + 1); lowFpsWindows = 0; }
-      } else if (!document.hidden && measured > 57 && qualityLevel > 0) {
+      } else if (!document.hidden && !state.satellite && measured > 57 && qualityLevel > 0) {
         highFpsWindows++; lowFpsWindows = 0;
         if (highFpsWindows >= 4) { applyQuality(qualityLevel - 1); highFpsWindows = 0; }
       } else {
@@ -2857,7 +3316,10 @@ export async function boot() {
       msNode.className = shownLatency <= 20 ? 'good' : shownLatency <= 33 ? 'mid' : 'bad';
       // 画质已到最低档仍不流畅时，继续下调内部渲染分辨率；
       // 帧率恢复后再逐步调回，避免反复震荡。
-      if (shownFps < 34 && renderScale > 0.55) {
+      // 卫星模式锁定高清，不参与自动降档。
+      if (state.satellite) {
+        // 保持满分辨率
+      } else if (shownFps < 34 && renderScale > 0.55) {
         renderScale = Math.max(0.55, +(renderScale - 0.09).toFixed(2));
         applyRenderSize();
       } else if (shownFps > 54 && renderScale < maxRenderScale) {
@@ -2872,11 +3334,45 @@ export async function boot() {
     net.update(rawDt); // 即使本地暂停，网络也继续运行
 
     if (dt > 0) {
+      // 卫星模式：平移 / 旋转 / 跟随 / 高度钳制（WASD 不再驱动角色）
+      satPan(dt);
+      // 卫星俯瞰时世界照常运行，但玩家与载具不响应方向键（那些键交给地图平移）。
+      const simInput = state.satellite ? DUMMY_INPUT : input;
+      const prevPlayerInput = player.input;
+      if (state.satellite) player.input = DUMMY_INPUT;
       // 一天中的时间
       state.time = (state.time + (dt / state.dayLength) * 24) % 24;
       updateSky();
+      // 火星 / 空间站的天空覆盖地球昼夜配色；返回后下一帧自动恢复。
+      if (state.satellite) {
+        // 卫星地图不受昼夜雾影响，保持通透（真实密度在退出时恢复）
+        if (scene.fog) scene.fog.density = 0;
+      } else if (state.planet === 'station' || (state.planet === 'mars' && state.mode === 'spaceflight')) {
+        sky.material.uniforms.topColor.value.setHex(0x04060d);
+        sky.material.uniforms.bottomColor.value.setHex(0x0b1020);
+        scene.fog.color.setHex(0x070b16);
+        scene.fog.density = 0.00008;
+      } else if (state.planet === 'mars') {
+        sky.material.uniforms.topColor.value.setHex(0x7b4738);
+        sky.material.uniforms.bottomColor.value.setHex(0xd99a6c);
+        scene.fog.color.setHex(0xc17a58);
+        scene.fog.density = 0.0009;
+      } else if (scene.fog.density !== 0.00105) {
+        scene.fog.density = 0.00105;
+      }
 
-      if (state.mode === 'foot') {
+      if (state.mode === 'spaceflight') {
+        // 载人飞行期间玩家已在舱内，位置由火箭镜头接管。
+        player.group.visible = false;
+      } else if (state.planet === 'mars' || state.planet === 'station') {
+        if (!state.sleeping) player.update(dt, state.yaw, state.viewMode === 'first');
+        if (state.planet === 'station') {
+          space.clampPlayerOnStation(player);
+        } else {
+          mars.clampPlayer(player);
+          mars.update(dt, player.position);
+        }
+      } else if (state.mode === 'foot') {
         if (!state.sleeping) player.update(dt, state.yaw, state.viewMode === 'first');
         // 玩家完全进门后切换到房间自身的墙壁
         syncInteriorState();
@@ -2899,7 +3395,7 @@ export async function boot() {
       } else {
         const car = state.currentCar;
         // 打车时车辆物理由 taxiSystem 统一驱动（AI 司机），避免重复更新
-        if (state.mode !== 'taxi_ride') car.update(dt, input, state.yaw);
+        if (state.mode !== 'taxi_ride') car.update(dt, simInput, state.yaw);
         // 驾驶舱视角：指引偏航保持与车辆真实朝向绑定
         // （nav.update 把屏幕前方视为 -state.yaw）。
         if (state.viewMode === 'first' || state.mode === 'taxi_ride') state.yaw = car.yaw + Math.PI;
@@ -2911,9 +3407,11 @@ export async function boot() {
           Car.pushPlayerOut(c, player);
         }
       }
+      // 地球侧系统：火星地表 / 往返途中暂停，避免远处 AI 白跑。
+      if (state.planet === 'earth') {
       // 飞机自行模拟（只有玩家乘坐的那架读取真实输入）
       for (const p of planes) {
-        p.update(dt, (state.mode === 'flying' && state.currentCar === p) ? input : DUMMY_INPUT, state.yaw);
+        p.update(dt, (state.mode === 'flying' && state.currentCar === p) ? simInput : DUMMY_INPUT, state.yaw);
       }
       // 航班客机由 AI 机长驾驶：沿航线滑行、起飞、越山、降落
       flightSystem.update(dt);
@@ -2955,15 +3453,32 @@ export async function boot() {
           }
         }
       }
+      }
+
+      // 航天：发射倒计时 / 无人火箭飞行 / 载人往返 / 空间站自转。
+      space.update(dt);
 
       // 出租车接客 / 下客（键盘与触屏「交互/E」共用同一输入路径）
-      if (state.mode === 'driving' && input.pressed('KeyE') && !state.sleeping) {
+      if (state.mode === 'driving' && input.pressed('KeyE') && !state.sleeping && !state.satellite) {
         tryTaxiAction();
       }
-      // 交互：售票柜台 / 电梯 / 床上睡觉优先于 NPC 对话
-      if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping) {
-        // 地下站台：按 E 乘电梯返回地面（高楼门口）
-        if (state.subwayStationId) {
+      // 交互：军营参军 / 售票柜台 / 电梯 / 床上睡觉优先于 NPC 对话
+      if (state.mode === 'foot' && input.pressed('KeyE') && !state.sleeping && !state.destOpen && !state.satellite) {
+        if (state.planet === 'mars') {
+          if (mars.nearRocket(player.position, 18)) boardCrewRocket('earth');
+          else hud.toast('走到着陆火箭旁按 E 才能返回地球', 'bad', 2000);
+          return;
+        }
+        if (state.planet === 'station') {
+          if (space.nearCrewRocket(player.position, 18)) boardCrewRocket('earth');
+          else hud.toast('走到返回飞船旁按 E 才能回地球', 'bad', 2000);
+          return;
+        }
+        if (space.nearCrewRocket(player.position, 16)) { openDestinationPanel(); return; }
+        const barracks = nearRecruit(player.position);
+        if (barracks) {
+          recruitAt(barracks);
+        } else if (state.subwayStationId) {
           ascendFromSubwayPlatform();
           return;
         }
@@ -2985,7 +3500,8 @@ export async function boot() {
             const t = npc.talk();
             hud.toast(`${t.name}（${t.role}）：${t.line}`, 'gold');
           } else {
-            openRidePanel(); // 路边无其它交互时按 E 叫出租车
+            // 打车统一用 C 键，E 键只做通用交互，避免误触叫车。
+            hud.toast('按 C 叫出租车', 'gold', 1600);
           }
         }
       }
@@ -3033,8 +3549,11 @@ export async function boot() {
         : ((state.mode === 'driving' || state.mode === 'flying') ? state.currentCar.position : player.position);
       const perpWanted = suspect ? Math.max(1, suspect.wanted) : state.wanted;
       // 追捕 AI 嫌疑人时，警车不撞击、警员开火不误伤受害玩家。
-      police.update(dt, perpPos, perpWanted, !suspect);
-      cops.update(dt, perpPos, perpWanted, !suspect);
+      // 火星 / 航行途中不调用，免得地球警车追到另一个星球。
+      if (state.planet === 'earth') {
+        police.update(dt, perpPos, perpWanted, !suspect);
+        cops.update(dt, perpPos, perpWanted, !suspect);
+      }
 
       // 曳光弹
       for (let i = tracers.length - 1; i >= 0; i--) {
@@ -3054,10 +3573,36 @@ export async function boot() {
         muzzleLight.intensity = Math.max(0, (muzzleTimer / 0.05) * 40);
       }
 
+      // 恢复玩家真实输入（卫星模式期间用的是空输入）
+      if (state.satellite) player.input = prevPlayerInput;
+
       // ---- 相机
       const fp = state.viewMode === 'first' && state.mode === 'foot';
       const cockpit = state.viewMode === 'first' && state.mode === 'driving';
-      if (state.mode === 'flying') {
+      // 通用复位：退出卫星后恢复普通视角依赖的相机上方向 / 天空罩尺寸
+      if (!state.satellite) {
+        if (camera.up.z !== 0) camera.up.set(0, 1, 0);
+        if (sky.scale.x !== 1) sky.scale.setScalar(1);
+      }
+      if (state.satellite) {
+        // 卫星俯瞰：正上方垂直向下看，高度即缩放级别。不套用任何视角碰撞 /
+        // 距离限制，天空罩半径 3800 不足以容纳 9000 高度，故临时放大天空罩。
+        hideViewmodel();
+        const want = _camTmp.set(state.satTarget.x, state.satHeight, state.satTarget.z);
+        camera.position.lerp(want, 1 - Math.exp(-12 * dt));
+        camera.up.set(0, 0, -1); // 让屏幕正上方 = -Z，Q/E 旋转地图才符合直觉
+        camera.lookAt(state.satTarget.x, 0, state.satTarget.z);
+        camera.rotateZ(-state.satYaw);
+        sky.scale.setScalar(Math.max(1, state.satHeight * 2.6 / 3800));
+      } else if (state.mode === 'spaceflight') {
+        // 载人火箭：第三人称跟在箭体后方，第一人称从舷窗向外看。
+        hideViewmodel();
+        space.crewCamera(state.viewMode === 'first', _crewCamPos, _crewCamDir);
+        camera.position.lerp(_crewCamPos, 1 - Math.exp(-9 * dt));
+        _lookCam.copy(_crewCamPos).addScaledVector(_crewCamDir, 26);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(_lookCam);
+      } else if (state.mode === 'flying') {
         hideViewmodel();
         const plane = state.currentCar;
         if (state.viewMode === 'first') {
@@ -3201,10 +3746,24 @@ export async function boot() {
         // 沿相机方向略微前瞻
         if (state.mode === 'foot') lookAt.y += Math.sin(state.pitch) * -2.2;
         camera.lookAt(lookAt);
+        // 退出卫星后把相机上方向 / 天空罩缩放复位（卫星分支改过）
+        if (camera.up.z !== 0) camera.up.set(0, 1, 0);
+        sky.scale.setScalar(1);
       }
 
       // 提示
-      if (state.mode === 'subway' && subwaySystem.isOnSubway(state.currentCar)) {
+      if (state.satellite) {
+        const scale = Math.round(3600 / Math.max(160, state.satHeight) * 100) / 100;
+        setPrompt(`🛰 卫星俯瞰 · 缩放 ${scale.toFixed(2)}× · 高度 ${Math.round(state.satHeight)}m<br>`
+          + `<kbd>WASD</kbd>/方向键 平移　<kbd>滚轮</kbd> 缩放　<kbd>Q</kbd>/<kbd>E</kbd> 旋转　`
+          + `<kbd>F</kbd> ${state.satFollow ? '取消跟随' : '跟随玩家'}　<kbd>O</kbd> 退出`);
+      } else if (state.mode === 'spaceflight') {
+        const cs = space.status().crew;
+        const label = cs.phase === 'countdown' ? `倒计时 ${cs.countdown.toFixed(1)}s`
+          : cs.phase === 'flight' ? `飞行中 ${Math.round(cs.progress * 100)}%`
+            : '即将着陆';
+        setPrompt(`🚀 载人火箭 · ${cs.destination === 'mars' ? '地球 → 火星' : '火星 → 地球'} · ${label}<br>请系好安全带`);
+      } else if (state.mode === 'subway' && subwaySystem.isOnSubway(state.currentCar)) {
         const t = subwaySystem.activeTrain;
         const label = { boarding: '候车', travel: '行驶中', dwell: '到站开门', arrived: '已抵达' }[t.phase] || t.phase;
         const next = t.route[t.legIndex] || t.currentStop;
@@ -3250,7 +3809,27 @@ export async function boot() {
         const boardFlight = flightSystem.flightNear(player.position, 10);
         const station = subwaySystem.stationNear(player.position, 14);
         const metroTrain = subwaySystem.trainNear(player.position, 12);
-        if (state.subwayStationId) {
+        const barracks = nearRecruit(player.position);
+        const padReady = space.status();
+        if (state.planet === 'station') {
+          setPrompt(space.nearCrewRocket(player.position, 18)
+            ? '<kbd>E</kbd> 登船返回地球 · 🛰 空间站观景甲板'
+            : '🛰 空间站 · 甲板漫步 · 回到飞船旁按 <kbd>E</kbd> 返航');
+        } else if (state.planet === 'mars') {
+          setPrompt(mars.nearRocket(player.position, 18)
+            ? '<kbd>E</kbd> 登载人火箭返回地球 · 🔴 火星基地'
+            : '🔴 火星地表 · 探索基地与陨石坑 · 回到着陆火箭旁按 <kbd>E</kbd> 返航');
+        } else if (space.nearCrewRocket(player.position, 16)) {
+          setPrompt('<kbd>E</kbd> 选择目的地：火星 / 空间站 · <kbd>Y</kbd> 发射无人火箭去空间站');
+        } else if (space.nearPad(player.position, 80)) {
+          const rocketTxt = padReady.countdown > 0 ? `倒计时 ${padReady.countdown.toFixed(1)}s`
+            : padReady.inFlight ? '火箭飞行中'
+              : padReady.cooldown > 0 ? `补给 ${Math.ceil(padReady.cooldown)}s` : '火箭就绪';
+          setPrompt(`<kbd>Y</kbd> 发射火箭 · ${rocketTxt} · 已对接 ${padReady.docked} 次`);
+        } else if (barracks) {
+          const joined = state.faction === barracks.recruit.factionId;
+          setPrompt(`<kbd>E</kbd> ${joined ? '退出现役' : `加入${barracks.recruit.name} · 参战`}`);
+        } else if (state.subwayStationId) {
           setPrompt(`地下 ${SUBWAY_LEVEL}m 站台 · <kbd>E</kbd> 返回地面${metroTrain ? ` · <kbd>F</kbd> 上车 ${metroTrain.id}` : ' · 到列车旁按 F 上车'}`);
         } else if (station && state.floorY <= 0.5) {
           setPrompt(`<kbd>E</kbd> 地铁购票 · ${station.name} · ${station.lineIds.join(' / ')} 线 · 购票后下到 B1 站台`);
@@ -3397,7 +3976,9 @@ export async function boot() {
     openMetroPanel, closeMetroPanel, buyMetroTicket,
     taxiSystem, FARE, tryTaxiAction, openRidePanel, closeRidePanel, callRideTo,
     military, toggleWar, launchPlayerMissile,
+    space, launchRocket, mars, boardCrewRocket,
     cullPointLights, applyQuality, cullInstancesByFrustum, instCullMeshes,
+    toggleSatellite, CAM_FAR_SAT,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
     cantonTower, cantonSpecs, cantonRadiusAt,
@@ -3410,6 +3991,7 @@ export async function boot() {
     oneWTC, wtcSpecs, wtcRadiusAt,
     kingdomTower, kingdomSpecs, kingdomTowerRadiusAt,
     eiffelTower, eiffelSpecs, eiffelTowerRadiusAt,
+    customGiants: customTowers, customSpecs, CUSTOM_GIANTS, customGiantRadiusAt,
     giantSpecs,
     findRobTarget: (r = 4.5) => robbery.findTarget({ pos: player.position, interior: state.interior, npcMgr, traffic, cars, state }) };
   window.__DBG__ = { down: () => [...input.down].join('|') };
@@ -3435,7 +4017,9 @@ const DISTRICTS = [
 ];
 
 const INTERIOR_LABELS = {
-  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔',
+  shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', barracks: '军营营房', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔',
+  // 自定义高楼的中文名由配置自动生成（registerCustomGiants 在 boot 里调用）。
+  ...customGiantLabels(),
 };
 function districtName(pos, layout) {
   const gx = Math.floor((pos.x + layout.half) / (layout.total / 3));

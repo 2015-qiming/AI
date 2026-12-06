@@ -60,6 +60,12 @@ export function createInterior(scene, spec) {
   const { x0, z0, x1, z1, height } = spec;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const w = x1 - x0, d = z1 - z0;
+  const kind = spec.kind || 'shop';
+  const wallH = spec.wallHeight || WALL_H;
+  const wallMat = spec.wallColor
+    ? new THREE.MeshStandardMaterial({ color: spec.wallColor, roughness: 0.92 })
+    : M.wall;
+  let recruit = null;   // 军营参军点
   const group = new THREE.Group();
   group.name = nextId();
   scene.add(group);
@@ -82,17 +88,18 @@ export function createInterior(scene, spec) {
 
   // ---- 外壳：地板、天花板、四面墙（前墙留门洞）
   box(w, 0.12, d, spec.tileFloor ? M.floorTile : M.floor, cx, 0.06, cz);
-  box(w, 0.2, d, M.ceiling, cx, WALL_H, cz);
+  box(w, 0.2, d, M.ceiling, cx, wallH, cz);
 
   const T = 0.4;               // 墙厚
-  const doorHalf = DOOR_W / 2;
+  const doorW = spec.doorWidth || DOOR_W;   // 军营大门更宽，车/人都能进
+  const doorHalf = doorW / 2;
   // 侧墙
-  box(T, WALL_H, d, M.wall, x0 + T / 2, WALL_H / 2, cz);
-  box(T, WALL_H, d, M.wall, x1 - T / 2, WALL_H / 2, cz);
+  box(T, wallH, d, wallMat, x0 + T / 2, wallH / 2, cz);
+  box(T, wallH, d, wallMat, x1 - T / 2, wallH / 2, cz);
   addSolid(x0, z0, x0 + T, z1);
   addSolid(x1 - T, z0, x1, z1);
   // 后墙
-  box(w, WALL_H, T, M.wall, cx, WALL_H / 2, z0 + T / 2);
+  box(w, wallH, T, wallMat, cx, wallH / 2, z0 + T / 2);
   addSolid(x0, z0, x1, z0 + T);
 
   // 前墙（+Z）在门洞处断开
@@ -100,50 +107,58 @@ export function createInterior(scene, spec) {
   const leftW = (doorX - doorHalf) - x0;
   const rightW = x1 - (doorX + doorHalf);
   if (leftW > 0.2) {
-    box(leftW, WALL_H, T, M.wall, x0 + leftW / 2, WALL_H / 2, z1 - T / 2);
+    box(leftW, wallH, T, wallMat, x0 + leftW / 2, wallH / 2, z1 - T / 2);
     addSolid(x0, z1 - T, doorX - doorHalf, z1);
   }
   if (rightW > 0.2) {
-    box(rightW, WALL_H, T, M.wall, x1 - rightW / 2, WALL_H / 2, z1 - T / 2);
+    box(rightW, wallH, T, wallMat, x1 - rightW / 2, wallH / 2, z1 - T / 2);
     addSolid(doorX + doorHalf, z1 - T, x1, z1);
   }
   // 门楣
-  box(DOOR_W, WALL_H - DOOR_H, T, M.wallDark, doorX, DOOR_H + (WALL_H - DOOR_H) / 2, z1 - T / 2);
+  box(doorW, wallH - DOOR_H, T, M.wallDark, doorX, DOOR_H + (wallH - DOOR_H) / 2, z1 - T / 2);
 
   // ---- 店面：让入口在街上一眼就能认出。发光招牌带
-  // 和门两侧的展示橱窗，再加雨棚。
-  const signY = 3.6;
-  const signW = Math.min(w - 1.6, 13);
-  box(signW, 1.0, 0.22, M.sign, doorX, signY, z1 + 0.12);
-  // 发光招牌面略突出于灯带，夜间也清晰可读
-  box(signW - 0.5, 0.62, 0.06, M.signGlow, doorX, signY, z1 + 0.26);
-  // 展示橱窗（跳过紧挨门洞的那条）
-  const winY = 1.75, winH = 1.9;
-  const lw = (doorX - doorHalf - 0.7) - (x0 + 1.0);
-  const rw = (x1 - 1.0) - (doorX + doorHalf + 0.7);
-  if (lw > 0.8) box(lw, winH, 0.12, M.window, x0 + 1.0 + lw / 2, winY, z1 + 0.06);
-  if (rw > 0.8) box(rw, winH, 0.12, M.window, x1 - 1.0 - rw / 2, winY, z1 + 0.06);
-  // 门上的雨棚
-  const awn = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W + 2.4, 0.16, 1.5), M.awning);
-  awn.position.set(doorX, 3.05, z1 + 0.75);
-  awn.rotation.x = -0.13;
-  group.add(awn);
-  // 门内侧的发光面板：没有它，夜晚开门就是一个黑
-  // 洞，整栋楼看起来像实心墙。
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.2, DOOR_H - 0.2), M.doorGlow);
-  glow.position.set(doorX, DOOR_H / 2, z1 - T - 1.4);
-  group.add(glow);
-  // 门前人行道上的光斑
-  const spill = new THREE.Mesh(
-    new THREE.PlaneGeometry(DOOR_W + 3.2, 3.6),
-    new THREE.MeshBasicMaterial({
-      color: 0xffd9a0, transparent: true, opacity: 0.16,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    })
-  );
-  spill.rotation.x = -Math.PI / 2;
-  spill.position.set(doorX, 0.16, z1 + 1.6);
-  group.add(spill);
+  // 和门两侧的展示橱窗，再加雨棚。军营改用阵营色标识。
+  if (kind !== 'barracks') {
+    const signY = 3.6;
+    const signW = Math.min(w - 1.6, 13);
+    box(signW, 1.0, 0.22, M.sign, doorX, signY, z1 + 0.12);
+    // 发光招牌面略突出于灯带，夜间也清晰可读
+    box(signW - 0.5, 0.62, 0.06, M.signGlow, doorX, signY, z1 + 0.26);
+    // 展示橱窗（跳过紧挨门洞的那条）
+    const winY = 1.75, winH = 1.9;
+    const lw = (doorX - doorHalf - 0.7) - (x0 + 1.0);
+    const rw = (x1 - 1.0) - (doorX + doorHalf + 0.7);
+    if (lw > 0.8) box(lw, winH, 0.12, M.window, x0 + 1.0 + lw / 2, winY, z1 + 0.06);
+    if (rw > 0.8) box(rw, winH, 0.12, M.window, x1 - 1.0 - rw / 2, winY, z1 + 0.06);
+    // 门上的雨棚
+    const awn = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W + 2.4, 0.16, 1.5), M.awning);
+    awn.position.set(doorX, 3.05, z1 + 0.75);
+    awn.rotation.x = -0.13;
+    group.add(awn);
+    // 门内侧的发光面板：没有它，夜晚开门就是一个黑
+    // 洞，整栋楼看起来像实心墙。
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.2, DOOR_H - 0.2), M.doorGlow);
+    glow.position.set(doorX, DOOR_H / 2, z1 - T - 1.4);
+    group.add(glow);
+    // 门前人行道上的光斑
+    const spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(DOOR_W + 3.2, 3.6),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd9a0, transparent: true, opacity: 0.16,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(doorX, 0.16, z1 + 1.6);
+    group.add(spill);
+  } else {
+    const accent = new THREE.MeshStandardMaterial({
+      color: spec.accentColor ?? 0x4da6ff,
+      emissive: spec.accentColor ?? 0x4da6ff, emissiveIntensity: 0.5, roughness: 0.5,
+    });
+    box(Math.min(w - 2, 11), 0.6, 0.18, accent, doorX, wallH - 0.9, z1 + 0.12);
+  }
 
   // ---- 照明：暖色天花板灯板（不用动态光源；自发光 + 环境
   // 房间光即可保证室内可读，又不占用光源预算）
@@ -152,18 +167,57 @@ export function createInterior(scene, spec) {
   for (let i = 0; i < lampCount; i++) {
     const lx = x0 + 3 + (i + 0.5) * ((w - 6) / lampCount);
     const l = new THREE.Mesh(lampGeo, M.lamp);
-    l.position.set(lx, WALL_H - 0.14, cz);
+    l.position.set(lx, wallH - 0.14, cz);
     group.add(l);
   }
 
   // ---- 陈设：按类型选择，让不同室内空间各有辨识度
-  const kind = spec.kind || 'shop';
   const inner = {
     x0: x0 + T + 0.6, x1: x1 - T - 0.6,
     z0: z0 + T + 0.6, z1: z1 - T - 1.6,
   };
 
-  if (kind === 'shop') {
+  if (kind === 'barracks') {
+    // 两排营床与武器架；靠门的作战桌就是参军点。
+    for (const side of [-1, 1]) {
+      const bx = cx + side * (w * 0.26);
+      for (let i = 0; i < 3; i++) {
+        const bz = inner.z0 + 2.2 + i * 3.2;
+        box(2.0, 0.35, 2.6, M.bedFrame, bx, 0.24, bz);
+        box(1.86, 0.22, 2.46, M.bedSheet, bx, 0.5, bz);
+        box(1.7, 0.12, 1.4, M.bedBlanket, bx, 0.63, bz + 0.3);
+        addSolid(bx - 1, bz - 1.3, bx + 1, bz + 1.3);
+      }
+      const rx = cx + side * (w * 0.44);
+      box(0.5, 1.8, 6.0, M.shelf, rx, 0.9, cz);
+      addSolid(rx - 0.25, cz - 3, rx + 0.25, cz + 3);
+    }
+    const deskZ = inner.z1 - 1.8;
+    box(4.4, 0.9, 1.2, M.counter, cx, 0.46, deskZ);
+    addSolid(cx - 2.2, deskZ - 0.6, cx + 2.2, deskZ + 0.6);
+    box(0.8, 0.16, 0.6, M.metal, cx + 1.0, 1.0, deskZ);
+    recruit = {
+      position: new THREE.Vector3(cx, 0, z1 + 3.0), // 移到门外平台，玩家一走近就能参军
+      factionId: spec.factionId || null,
+      name: spec.name || '军营',
+    };
+    // 参军灯柱：门口一根阵营色发光柱 + 地面光环，远远就能看见入口
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: spec.accentColor ?? 0x4da6ff, emissive: spec.accentColor ?? 0x4da6ff,
+      emissiveIntensity: 0.85, roughness: 0.4,
+    });
+    box(0.5, 3.2, 0.5, beaconMat, doorX + doorHalf + 1.8, 1.6, z1 + 2.2);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(3.4, 4.0, 28),
+      new THREE.MeshBasicMaterial({
+        color: spec.accentColor ?? 0x4da6ff, transparent: true, opacity: 0.5,
+        side: THREE.DoubleSide, depthWrite: false,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(doorX, 0.14, z1 + 3.0);
+    group.add(ring);
+  } else if (kind === 'shop') {
     // 靠门的收银台，后方是货架
     const cw = 4.2, cd = 1.0;
     const ccx = doorX - 3.4;
@@ -244,7 +298,7 @@ export function createInterior(scene, spec) {
 
   return {
     id: group.name,
-    spec, group, solids, beds, register, outside, inside,
+    spec, group, solids, beds, register, recruit, outside, inside,
     door: new THREE.Vector3(doorX, 0, z1),
     bounds: { x0, z0, x1, z1 },
     // 某个世界坐标是否位于本建筑占地内？

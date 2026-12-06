@@ -9,7 +9,8 @@ const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
-  building: '⌂', junction: '◇', coord: '◎', police: '警', metro: '地', river: '≈',
+  building: '⌂', junction: '◇', coord: '◎', police: '警', metro: '地', river: '≈', military: '军',
+  rocket: '火',
 };
 const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔', pingan: '平安金融中心', kk100: '京基100', huarun: '华润大厦', diwang: '地王大厦' };
 
@@ -45,9 +46,11 @@ export function buildPlaces(ctx) {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
     if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
-    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc', 'kingdomtower', 'eiffeltower', 'pingan', 'kk100', 'huarun', 'diwang'].includes(it.spec.kind)) {
+    if (it.spec.isCustom || ['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc', 'kingdomtower', 'eiffeltower', 'pingan', 'kk100', 'huarun', 'diwang'].includes(it.spec.kind)) {
       const nm = it.name || it.spec.name;
       names.push(nm, '高楼', '摩天楼', '观景台', '大厦', 'tower', nm.toLowerCase());
+      // 自定义楼按自己的名字入索引，导航/小地图可直接搜到。
+      if (it.spec.isCustom) add(`custom-${it.spec.shape}`, nm, [nm, `${nm}站`, '自定高楼'], it.door.x, it.door.z, 'landmark', 90);
       if (it.spec.kind === 'landmark') {
         names.push('中心大厦', '888', '888米', '20层', '高楼大厦', 'landmark', 'zhongxin');
       }
@@ -298,6 +301,7 @@ function smoothPath(pts) {
 // ------------------------------------------------------------------ 导航
 export class Navigation {
   constructor(ctx) {
+    this.ctx = ctx;
     this.places = buildPlaces(ctx);
     this.nodes = buildRoadGraph(ctx);
     this.route = [];
@@ -307,6 +311,89 @@ export class Navigation {
     this.wpIndex = 0;
     this.remain = 0;
     this.guidance = null;
+  }
+
+  // 军营在城市外围空地，默认路网没有覆盖。这里把三座驻军基地加入
+  // 地点索引，并各连一条空地上的道路到所属城市最近的路口，
+  // 这样搜索「军营 / 军队 / 基地」就能真正规划出可通行的路线。
+  addCamps(camps) {
+    if (this._campsAdded || !camps || !camps.length) return;
+    this._campsAdded = true;
+    const { layout, city2, WORLD } = this.ctx;
+    const SZ = WORLD.shenzhen;
+    const pitch3 = SZ.block + SZ.road;
+    const start3 = -(SZ.blocks * pitch3 + SZ.road) / 2;
+    const line3 = (i) => SZ.cx + start3 + SZ.road / 2 + i * pitch3;
+    const row3 = (j) => SZ.cz + start3 + SZ.road / 2 + j * pitch3;
+
+    for (const c of camps) {
+      if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+      const name = c.name || '军营';
+      const short = c.short || name;
+      this.places.push({
+        id: `military-${c.id || short}`,
+        name: `${short}军营`,
+        aliases: ['军营', '军队', '基地', '军事基地', '驻军', '部队',
+          `${short}军营`, `${short}基地`, `${name}军营`, `${name}军事基地`,
+          'military', 'army', 'base', 'camp'],
+        x: c.x, z: c.z, kind: 'military', icon: ICONS.military, weight: 85,
+      });
+
+      // 找所属城市最近的真实路口，避免连到机场或别的军营形成穿山路线。
+      let nearest = null, best = Infinity;
+      const consider = (x, z) => {
+        const d = (x - c.x) ** 2 + (z - c.z) ** 2;
+        if (d < best) { best = d; nearest = { x, z }; }
+      };
+      if (c.id === 'neon') {
+        for (const x of layout.roadLines) for (const z of layout.roadLines) consider(x, z);
+      } else if (c.id === 'highland') {
+        for (const x of city2.roadLines) for (const z of city2.roadLines) consider(city2.cx + x, city2.cz + z);
+      } else {
+        for (let i = 0; i <= SZ.blocks; i++) for (let j = 0; j <= SZ.blocks; j++) consider(line3(i), row3(j));
+      }
+      if (!nearest) continue;
+      const ka = keyOf(nearest.x, nearest.z), kb = keyOf(c.x, c.z);
+      let a = this.nodes.get(ka), b = this.nodes.get(kb);
+      if (!a) { a = { key: ka, x: nearest.x, z: nearest.z, edges: [] }; this.nodes.set(ka, a); }
+      if (!b) { b = { key: kb, x: c.x, z: c.z, edges: [] }; this.nodes.set(kb, b); }
+      const w = dist2D(a, b);
+      a.edges.push({ to: kb, w });
+      b.edges.push({ to: ka, w });
+    }
+  }
+
+  // 航天发射场在军营以东的空地，用进场公路接回军营 / 主城路网。
+  // connectTo 传入霓虹军营坐标，避免直线连到远处路口穿过城墙。
+  addLaunchSite(site) {
+    if (this._launchSiteAdded || !site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) return;
+    this._launchSiteAdded = true;
+    this.places.push({
+      id: 'spaceport',
+      name: site.name || '航天发射场',
+      aliases: ['发射场', '火箭发射场', '航天发射场', '航天基地', '火箭基地', '发射基地',
+        '火星', '去火星', '登火星', '空间站', '天空站', '去空间站', '空间站发射场',
+        '载人火箭', '火箭', '航天',
+        'spaceport', 'rocket', 'launch', 'launchpad', 'mars', 'station', 'spacestation'],
+      x: site.x, z: site.z, kind: 'rocket', icon: ICONS.rocket, weight: 95,
+    });
+
+    const { layout } = this.ctx;
+    let nearest = null, best = Infinity;
+    const consider = (x, z) => {
+      const d = (x - site.x) ** 2 + (z - site.z) ** 2;
+      if (d < best) { best = d; nearest = { x, z }; }
+    };
+    if (site.connectTo) consider(site.connectTo.x, site.connectTo.z);
+    for (const x of layout.roadLines) for (const z of layout.roadLines) consider(x, z);
+    if (!nearest) return;
+    const ka = keyOf(nearest.x, nearest.z), kb = keyOf(site.x, site.z);
+    let a = this.nodes.get(ka), b = this.nodes.get(kb);
+    if (!a) { a = { key: ka, x: nearest.x, z: nearest.z, edges: [] }; this.nodes.set(ka, a); }
+    if (!b) { b = { key: kb, x: site.x, z: site.z, edges: [] }; this.nodes.set(kb, b); }
+    const w = dist2D(a, b);
+    a.edges.push({ to: kb, w });
+    b.edges.push({ to: ka, w });
   }
 
   search(query, limit = 7) {

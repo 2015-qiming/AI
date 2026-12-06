@@ -377,7 +377,7 @@ export class NPCManager {
     const near = byDistance.slice(0, Math.min(byDistance.length, 10));
     const far = byDistance.slice(near.length);
 
-    const count = Math.min(NPC_PRESETS.length, rects.length);
+    const count = Math.min(20, NPC_PRESETS.length, rects.length);
     for (let k = 0; k < count; k++) {
       const nearSpawn = k % 5 !== 0;             // 约 80% 集中在出生点附近
       const pool = nearSpawn && near.length ? near : (far.length ? far : near);
@@ -397,8 +397,8 @@ export class NPCManager {
 
     // 卫星城也安排具名市民（复用预设性格），让塔楼与深圳街区有生气。
     // 山后城与深圳各自独立配额，避免合并街区后相互稀释。
-    this._spawnExtraNPCs(this.extraRects, 16);
-    this._spawnExtraNPCs(this.shenzhenRects, 4);
+    this._spawnExtraNPCs(this.extraRects, 8);
+    this._spawnExtraNPCs(this.shenzhenRects, 2);
   }
 
   // 在给定街区集合里布置一批具名市民（每个城区独立调用，互不摊薄）。

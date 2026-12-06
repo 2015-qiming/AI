@@ -161,15 +161,16 @@ export function planWorldGiant(layout, R, occupied, shape, count = 1, center = {
 // 楼身在给定高度的近似半径，供导航/小地图与测试使用。
 export function worldGiantRadiusAt(shape, y) {
   const cfg = WORLD_GIANT_CONFIGS[shape];
+  const s = cfg.style || shape; // 自定义楼用外观模板的半径曲线
   const t = Math.max(0, Math.min(1, y / cfg.bodyHeight));
-  const base = shape === 'petronas' ? 21 : shape === 'onewtc' ? 34
-    : shape === 'taipei101' ? 26 : shape === 'kingdomtower' ? 30
-    : shape === 'eiffeltower' ? 46 : shape === 'pingan' ? 30
-    : shape === 'kk100' ? 27 : shape === 'huarun' ? 25 : shape === 'diwang' ? 24 : 24;
-  const top = shape === 'petronas' ? 9 : shape === 'onewtc' ? 17
-    : shape === 'taipei101' ? 12 : shape === 'kingdomtower' ? 8
-    : shape === 'eiffeltower' ? 4 : shape === 'pingan' ? 8
-    : shape === 'kk100' ? 7 : shape === 'huarun' ? 3 : shape === 'diwang' ? 6 : 5;
+  const base = s === 'petronas' ? 21 : s === 'onewtc' ? 34
+    : s === 'taipei101' ? 26 : s === 'kingdomtower' ? 30
+    : s === 'eiffeltower' ? 46 : s === 'pingan' ? 30
+    : s === 'kk100' ? 27 : s === 'huarun' ? 25 : s === 'diwang' ? 24 : 24;
+  const top = s === 'petronas' ? 9 : s === 'onewtc' ? 17
+    : s === 'taipei101' ? 12 : s === 'kingdomtower' ? 8
+    : s === 'eiffeltower' ? 4 : s === 'pingan' ? 8
+    : s === 'kk100' ? 7 : s === 'huarun' ? 3 : s === 'diwang' ? 6 : 5;
   return base * (1 - t) + top * t;
 }
 
@@ -535,7 +536,8 @@ function buildDiwang(group, cx, cz, cfg, M) {
 
 function buildExterior(group, spec, cfg, M) {
   const cx = (spec.x0 + spec.x1) / 2, cz = (spec.z0 + spec.z1) / 2;
-  switch (spec.shape) {
+  // style 是外观模板（可复用已有地标的轮廓），未指定时回退到 shape 本身。
+  switch (cfg.style || spec.shape) {
     case 'skytree': buildSkytree(group, cx, cz, cfg, M); break;
     case 'taipei101': buildTaipei101(group, cx, cz, cfg, M); break;
     case 'petronas': buildPetronas(group, cx, cz, cfg, M); break;
@@ -659,8 +661,9 @@ export function createWorldGiant(scene, spec) {
       : FLOOR_THEMES[((n - 1) % (FLOOR_THEMES.length - 1)) + 1];
     themes.push(theme);
     // 埃菲尔铁塔顶层平台很窄，楼板随塔身收分，避免穿出铁架。
-    const floorW = cfg.kind === 'eiffeltower'
-      ? Math.max(8, Math.min(26, worldGiantRadiusAt('eiffeltower', y) * 1.8))
+    const isEiffel = (cfg.style || cfg.kind) === 'eiffeltower';
+    const floorW = isEiffel
+      ? Math.max(8, Math.min(26, worldGiantRadiusAt(cfg.style || cfg.kind, y) * 1.8))
       : Math.max(10, Math.min(w - 4, 26));
     const rw = floorW, rd = floorW;
     slabs.push({ x: cx, y: y - 0.17, z: cz, bw: rw, bh: 0.34, bd: rd, color: theme.main });
@@ -676,8 +679,8 @@ export function createWorldGiant(scene, spec) {
   const decorCount = decorator.flush();
 
   // 顶层观景台：低矮护栏防坠落但不挡视野，设备放角落。
-  const topHalf = cfg.kind === 'eiffeltower'
-    ? Math.max(8, Math.min(26, worldGiantRadiusAt('eiffeltower', body) * 1.8)) / 2
+  const topHalf = (cfg.style || cfg.kind) === 'eiffeltower'
+    ? Math.max(8, Math.min(26, worldGiantRadiusAt(cfg.style || cfg.kind, body) * 1.8)) / 2
     : Math.max(10, Math.min(w - 4, 26)) / 2;
   const back = cz + topHalf - 0.6;
   const half = topHalf;

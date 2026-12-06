@@ -15,6 +15,9 @@ export class Player {
     this.input = input;
     this.colliders = colliders;
     this.onShoot = opts.onShoot || (() => {});
+    // 可切换重力：火星地表约为地球的 38%，跳跃初速同步调低。
+    this.gravity = opts.gravity ?? GRAVITY;
+    this.jumpV = opts.jumpV ?? JUMP_V;
     // 武器数据来自 main.js；保留一个简单默认值以便本模块单独使用。
     this.getWeapon = opts.getWeapon || (() => ({ damage: 34, rate: 0.11, range: 120, splash: 0 }));
     this.bullets = [];
@@ -165,13 +168,13 @@ export class Player {
     // 跳跃 — 任一来源都排入一次点击，保证单帧一定能消费
     this.jumpQueued = this.jumpQueued || i.pressed('Space');
     if (this.onGround && this.jumpQueued) {
-      this.velocity.y = JUMP_V;
+      this.velocity.y = this.jumpV;
       this.onGround = false;
       this.jumpQueued = false;
     }
     // 始终累加重力、始终推进 y：旧代码只在重力分支里积分 y，
     // 结果悄悄禁用了跳跃
-    this.velocity.y -= GRAVITY * dt;
+    this.velocity.y -= this.gravity * dt;
 
     // 积分 + 碰撞
     this._moveAxis(dt);

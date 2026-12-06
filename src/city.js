@@ -210,7 +210,7 @@ export function createCity(scene, layout, R, opts = {}) {
       const p2 = new THREE.Mesh(new THREE.PlaneGeometry(5, blockSize - 8), pathMat);
       p2.rotation.x = -Math.PI / 2; p2.position.set(b.cx, 0.235, b.cz); group.add(p2);
       // 树木
-      const treeCount = 10;
+      const treeCount = 5;
       for (let t = 0; t < treeCount; t++) {
         const tx = b.cx + (R() - 0.5) * (blockSize - 18);
         const tz = b.cz + (R() - 0.5) * (blockSize - 18);
@@ -236,7 +236,7 @@ export function createCity(scene, layout, R, opts = {}) {
           const w = Math.min(11, rx1 - rx0), d = Math.min(9, rz1 - rz0);
           if (w < 6 || d < 5) continue;
           const cx = (rx0 + rx1) / 2, cz = (rz0 + rz1) / 2;
-          if (R() < 0.16) { // 小概率变成前院树木而不是房子
+          if (R() < 0.08) { // 小概率变成前院树木而不是房子
             addTree(group, cx, cz, 0.9 + R() * 0.5, trunkMat, leafMats[Math.floor(R() * leafMats.length)], buildList);
             continue;
           }
@@ -319,7 +319,8 @@ export function createCity(scene, layout, R, opts = {}) {
     }
 
     // 街区四个角放置路灯
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    // 对角两盏即可照亮街口，少一半灯柱 / 发光点。
+    for (const [sx, sz] of [[-1, -1], [1, 1]]) {
       addStreetLamp(group, b.cx + sx * (blockSize / 2 + 1.6), b.cz + sz * (blockSize / 2 + 1.6), sx, sz, buildList);
     }
   }
@@ -331,11 +332,32 @@ export function createCity(scene, layout, R, opts = {}) {
   const zAir = layout.start - 74, wallZ = -W;
   const crossT = (wallZ - (layout.start + 8)) / (zAir - (layout.start + 8));
   const gateX = taxiFromX + crossT * (taxiToX - taxiFromX), gateHalf = 14;
-  for (const [x0, z0, x1, z1] of [
+  const wallSegs = [
     [-W, -W - wallTh, gateX - gateHalf, -W],        // 北墙西侧段
     [gateX + gateHalf, -W - wallTh, W, -W],         // 北墙东侧段
-    [-W, W, W, W + wallTh], [-W - wallTh, -W, -W, W], [W, -W, W + wallTh, W],
-  ]) {
+    [-W, W, W, W + wallTh], [-W - wallTh, -W, -W, W],
+  ];
+  // 东墙：若配置了军营门洞（opts.eastGate），把整面墙拆成门洞南北两段，
+  // 让玩家能出城走到城外的霓虹军营；否则保持完整东墙。
+  const eastGate = opts.eastGate;
+  if (eastGate) {
+    const gz = eastGate.z, gh = eastGate.half;
+    wallSegs.push([W, -W, W + wallTh, gz - gh]);         // 东墙门洞南段
+    wallSegs.push([W, gz + gh, W + wallTh, W]);          // 东墙门洞北段
+    // 门洞外到军营平台铺一条引道（视觉上连成一条出城路）
+    const roadTo = eastGate.roadToX || W + 60;
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(roadTo - W + 8, gh * 2),
+      new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.9 })
+    );
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set((W + roadTo) / 2 + 4, 0.005, gz);
+    apron.receiveShadow = true;
+    group.add(apron);
+  } else {
+    wallSegs.push([W, -W, W + wallTh, W]);
+  }
+  for (const [x0, z0, x1, z1] of wallSegs) {
     colliders.push({ x0, z0, x1, z1, h: 40 });
   }
 
@@ -471,9 +493,11 @@ function addBuilding(parent, lot, height, ctx) {
       const cols = Math.floor((f.len - 2) / 3.0);
       if (cols <= 0) continue;
       const span = (cols - 1) * 3.0;
-      for (let fl = 0; fl < floors; fl++) {
+      // 隔层隔列画窗：窗户是建筑实例里最大的一块开销，
+      // 这样减少约 3/4 的实例，夜间仍保留足够灯光点。
+      for (let fl = 0; fl < floors; fl += 2) {
         const y = 2.6 + fl * 3.6;
-        for (let c = 0; c < cols; c++) {
+        for (let c = 0; c < cols; c += 2) {
           if (R() < 0.1) continue;
           const lit = R() < 0.4;
           const along = -span / 2 + c * 3.0;
@@ -525,9 +549,9 @@ function addEnterableShell(parent, lot, height, ctx, list, doorX) {
       const cols = Math.floor((f.len - 2) / 3.0);
       if (cols <= 0) continue;
       const span = (cols - 1) * 3.0;
-      for (let fl = 0; fl < floors; fl++) {
+      for (let fl = 0; fl < floors; fl += 2) {
         const y = doorH + 2.2 + fl * 3.6;
-        for (let c = 0; c < cols; c++) {
+        for (let c = 0; c < cols; c += 2) {
           if (R() < 0.1) continue;
           const along = -span / 2 + c * 3.0;
           const px = f.ox + (f.axis === 'x' ? along : 0);
