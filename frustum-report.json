@@ -1,0 +1,23 @@
+{
+  "totalOrig": 106824,
+  "before": {
+    "calls": 1197,
+    "triangles": 721434,
+    "instances": 106824
+  },
+  "after": {
+    "calls": 1194,
+    "triangles": 579012,
+    "instances": 57719
+  },
+  "savedCalls": 3,
+  "savedTriangles": 142422,
+  "savedInstances": 49105,
+  "expectedVisible": 17461,
+  "actualKept": 17461,
+  "smallKept": 14953,
+  "hiddenKept": 25305,
+  "bigCount": 20,
+  "correct": true,
+  "chunkCount": 480
+}

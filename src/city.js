@@ -191,12 +191,9 @@ export function createCity(scene, layout, R, opts = {}) {
   const FAR_DIST = 300;
 
   for (const b of layout.blockRects) {
-    // 人行道底座
-    const pad = new THREE.Mesh(sidewalkGeo, sidewalkMat);
-    pad.scale.set(blockSize + 6, 1, blockSize + 6);
-    pad.position.set(b.cx, 0.11, b.cz);
-    pad.receiveShadow = true;
-    group.add(pad);
+    // 人行道底座：27×27=729 块，改为按空间块批量实例化，
+    // 从 729 次绘制降到约 25 次，并随区块一起做距离剔除。
+    collect(buildList, sidewalkGeo, sidewalkMat, b.cx, 0.11, b.cz, blockSize + 6, 1, blockSize + 6, 0, false);
 
     const isPark = CITY_PARKS.has(`${b.i},${b.j}`);
     if (isPark) {
@@ -358,7 +355,7 @@ export function createCity(scene, layout, R, opts = {}) {
 // ------------------------------------------------------------------ 批量辅助函数
 // 建筑生成时先存入变换列表，最后统一转为 InstancedMesh，控制绘制调用数量
 // 按【材质 + 空间块】分组，方便视锥裁剪整块区域，保证大地图流畅
-export const CHUNK = 400;
+export const CHUNK = 600;
 export function collect(list, geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, rotY = 0, castShadow = true) {
   const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
   const key = `${mat.uuid}|${cx},${cz}`;
@@ -396,6 +393,30 @@ export function bake(list, parent) {
     // 计算包围球，让 Three.js 可以正确视锥裁剪
     im.computeBoundingSphere();
     im.userData.isChunk = true;
+    // 实例级视锥剔除元数据：Three.js 的 InstancedMesh 只按整批包围球剔除，
+    // 批内视野外的实例照样进顶点着色器。保存原始矩阵与各实例包围球，
+    // 供主循环按需把可见实例紧凑重排到缓冲区前部。
+    if (!bucket.geo.boundingSphere) bucket.geo.computeBoundingSphere();
+    const bs = bucket.geo.boundingSphere;
+    const n = bucket.entries.length;
+    const raw = new Float32Array(n * 16);
+    const centers = new Float32Array(n * 3);
+    const radii = new Float32Array(n);
+    const q = new THREE.Quaternion(), eu = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    const mat = new THREE.Matrix4(), center = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const e = bucket.entries[i];
+      q.setFromEuler(eu.set(0, e.rotY, 0));
+      pos.set(e.x, e.y, e.z); scl.set(e.sx, e.sy, e.sz);
+      mat.compose(pos, q, scl);
+      mat.toArray(raw, i * 16);
+      center.copy(bs.center).applyMatrix4(mat);
+      centers[i * 3] = center.x; centers[i * 3 + 1] = center.y; centers[i * 3 + 2] = center.z;
+      radii[i] = bs.radius * Math.max(e.sx, e.sy, e.sz);
+    }
+    im.userData.cull = { raw, centers, radii, count: n, baseRadius: im.boundingSphere ? im.boundingSphere.radius : 0,
+      bcx: im.boundingSphere ? im.boundingSphere.center.x : 0, bcy: im.boundingSphere ? im.boundingSphere.center.y : 0,
+      bcz: im.boundingSphere ? im.boundingSphere.center.z : 0 };
     parent.add(im);
     count += bucket.entries.length;
   }

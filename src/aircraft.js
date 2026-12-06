@@ -97,10 +97,15 @@ export function createAirfield(scene, layout, opts = {}) {
   for (const side of [-1, 1]) {
     const mz = z + side * (width / 2 + 9);
     mastXs.forEach((mx, i) => {
-      box(0.55, 11, 0.55, lampHousing, mx, 5.5, mz);
-      box(5.4, 0.45, 1.5, lampHousing, mx, 11.1, mz - side * 0.7);
+      // 灯杆与灯头带 userData 标记：合批时会跳过它们，
+      // 保留独立网格便于按对象识别，也方便日后单独做闪烁动画。
+      const mast = box(0.55, 11, 0.55, lampHousing, mx, 5.5, mz);
+      mast.userData.floodlight = true;
+      const arm = box(5.4, 0.45, 1.5, lampHousing, mx, 11.1, mz - side * 0.7);
+      arm.userData.floodlight = true;
       for (let k = -1; k <= 1; k++) {
-        box(1.4, 0.2, 1.1, lampFace, mx + k * 1.7, 10.85, mz - side * 1.25);
+        const head = box(1.4, 0.2, 1.1, lampFace, mx + k * 1.7, 10.85, mz - side * 1.25);
+        head.userData.floodlight = true;
       }
       if (i === 1 || i === 3) {
         addLight(0xffe7b0, 20, 1100, 140, mx, 10.4, mz - side * 2.5);

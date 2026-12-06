@@ -1,20 +1,20 @@
 {
   "renderMs": {
-    "min": 27.8,
-    "median": 94.7,
-    "max": 1979.9
+    "min": 61.7,
+    "median": 69.3,
+    "max": 69.3
   },
   "info": {
-    "calls": 1265,
-    "triangles": 637448,
+    "calls": 1312,
+    "triangles": 640026,
     "points": 0,
     "lines": 528,
-    "geometries": 844,
-    "textures": 30,
+    "geometries": 874,
+    "textures": 31,
     "programs": 20
   },
   "scene": {
-    "mesh": 6333,
+    "mesh": 6329,
     "instanced": 973,
     "instances": 211115,
     "points": 0,
@@ -109,7 +109,7 @@
       "lights": 1
     },
     {
-      "name": "subway-train-TR004",
+      "name": "subway-train-TR005",
       "mesh": 60,
       "inst": 0,
       "instCount": 0,
@@ -130,30 +130,30 @@
       "lights": 0
     },
     {
+      "name": "subway-train-TR004",
+      "mesh": 58,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    },
+    {
       "name": "subway-train-TR001",
-      "mesh": 58,
-      "inst": 0,
-      "instCount": 0,
-      "lights": 1
-    },
-    {
-      "name": "subway-train-TR003",
-      "mesh": 58,
-      "inst": 0,
-      "instCount": 0,
-      "lights": 1
-    },
-    {
-      "name": "subway-train-TR005",
       "mesh": 56,
       "inst": 0,
       "instCount": 0,
       "lights": 1
+    },
+    {
+      "name": "landmark-东方明珠",
+      "mesh": 50,
+      "inst": 5,
+      "instCount": 3461,
+      "lights": 0
     }
   ],
   "reuse": {
-    "uniqueMaterials": 2056,
-    "uniqueGeometries": 5550,
+    "uniqueMaterials": 2052,
+    "uniqueGeometries": 5546,
     "topMaterials": [
       729,
       249,
@@ -173,11 +173,84 @@
       36,
       35,
       18
+    ],
+    "topBatches": [
+      {
+        "count": 729,
+        "parent": "city",
+        "mat": "MeshStandardMaterial",
+        "geo": "BoxGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      },
+      {
+        "count": 4,
+        "parent": "Group",
+        "mat": "MeshStandardMaterial",
+        "geo": "CylinderGeometry"
+      }
     ]
   },
   "state": {
-    "fps": 2331.6,
-    "measuredFps": 0,
+    "fps": 9001,
     "quality": 2,
     "activePointLights": 0,
     "pixelRatio": 1,

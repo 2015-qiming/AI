@@ -40,7 +40,8 @@ try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: 'http://127.0.0.1:8099/' });
-  for (let i = 0; i < 90; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) break; }
+  await sleep(5000); // 启动合批要处理上千个网格，给主线程留出初始化时间
+  for (let i = 0; i < 120; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) break; }
   ok(await ev('!!window.__GAME__'), '游戏已加载');
 
   // 1) 位置：贴右上角，且排在「网络状态」下方不重叠。
@@ -73,7 +74,10 @@ try {
   const fps = Number(s.fps), ms = Number(s.ms);
   ok(Number.isFinite(fps) && fps > 0, `帧数为有效正数 (${fps} FPS)`);
   ok(Number.isFinite(ms) && ms > 0, `延迟为有效正数 (${ms} MS)`);
-  ok(Math.abs(fps * ms - 1000) < 200, `两个数值自洽 (${fps} × ${ms} ≈ ${Math.round(fps * ms)})`);
+  // FPS 显示取整，极低帧率时 1.5 会显示成 1，故用相对误差判断自洽性。
+  const impliedFps = 1000 / ms;
+  ok(Math.abs(fps - impliedFps) / impliedFps < 0.5,
+    `两个数值自洽 (${fps} FPS vs ${impliedFps.toFixed(1)} FPS from ${ms} MS)`);
 
   // 3) 阈值配色：流畅=绿、一般=黄、卡顿=红。
   ok(s.fc === (fps >= 50 ? 'good' : fps >= 30 ? 'mid' : 'bad'), `帧数配色符合阈值 (${s.fc})`);

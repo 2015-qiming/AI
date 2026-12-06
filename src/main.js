@@ -30,6 +30,7 @@ import { planPetronas, createPetronas, petronasRadiusAt } from './petronas.js';
 import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
 import { planKingdomTower, createKingdomTower, kingdomTowerRadiusAt } from './kingdomtower.js';
 import { planEiffelTower, createEiffelTower, eiffelTowerRadiusAt } from './eiffeltower.js';
+import { batchWorldStatics } from './optimize.js';
 import { WORLD, createMountain, createSatelliteCity, satelliteBlockRects } from './world.js';
 import { createShenzhen, planShenzhenLandmarks, createShenzhenLandmark } from './shenzhen.js';
 import { Navigation } from './nav.js';
@@ -53,7 +54,9 @@ export async function boot() {
   setProgress(0.08, '初始化渲染器…');
 
   // ------------------------------------------------------------------ 渲染器
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // ?perf=1 —— 性能优先模式：为高帧率牺牲抗锯齿、远景和阴影。
+  const perfMode = /[?&]perf=1/.test(location.search);
+  const renderer = new THREE.WebGLRenderer({ antialias: !perfMode, powerPreference: 'high-performance' });
   // 软件渲染器（SwiftShader，用于自动化测试和无 GPU 的机器）
   // 承受不起 3 倍大城的阴影 / 抗锯齿。检测后优雅降级；
   // 真实 GPU 保持全画质路径不变。
@@ -62,9 +65,9 @@ export async function boot() {
   const gpuName = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
   const isSoftware = /swiftshader|llvmpipe|software/i.test(gpuName);
   const lowSpec = isSoftware || /[?&]low=1/.test(location.search);
-  // 1440p/4K 屏上 2 倍 DPR 会让像素工作量翻四倍，收益却很小。
-  // 限制为 1.5，这样高 DPI 笔记本在城市繁忙时也不会卡顿。
-  renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, 1.5));
+  // 1440p/4K 屏上高 DPR 会让像素工作量翻几倍，收益却很小。
+  // 默认封顶 1.0（比原来的 1.5 少一半以上像素），性能模式更低。
+  renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, perfMode ? 0.8 : 1));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !lowSpec;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -85,7 +88,8 @@ export async function boot() {
   scene.fog = new THREE.FogExp2(0x9ab6c9, 0.00105);
 
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.06, 1500);
-  const CAM_FAR_GROUND = lowSpec ? 900 : 1500, CAM_FAR_FLY = lowSpec ? 2200 : 4400;
+  const CAM_FAR_GROUND = perfMode ? 1000 : (lowSpec ? 900 : 1500);
+  const CAM_FAR_FLY = perfMode ? 2400 : (lowSpec ? 2200 : 4400);
 
   const vmScene = new THREE.Scene();
   // 一个装备架同时承载叠加相机和武器模型。每帧把装备架
@@ -2507,16 +2511,19 @@ export async function boot() {
   // 19-25 个，这是突发卡顿的主因。只启用最近的几个；
   // 自发光灯头网格始终可见。
   let lightCap = lowSpec ? 2 : 8;
-  let qualityLevel = lowSpec ? 2 : 0;
+  let qualityLevel = (lowSpec || perfMode) ? 2 : 0;
   const _lightPos = new THREE.Vector3();
   let lightCullT = 0;
   let shadowRefreshT = 0;
   const lightCandidates = [];
+  // 场景有 6000+ 对象，每 0.2s 全量 traverse 找灯代价很高。
+  // 静态灯在场景搭好后缓存一次；爆炸灯是运行时动态创建的，单独并入。
+  const staticPointLights = [];
+  scene.traverse((o) => { if (o.isPointLight) staticPointLights.push(o); });
 
   function cullPointLights() {
     lightCandidates.length = 0;
-    scene.traverse((o) => {
-      if (!o.isPointLight) return;
+    const consider = (o) => {
       o.getWorldPosition(_lightPos);
       const d = _lightPos.distanceTo(camera.position);
       const range = Math.max(12, o.distance || 30);
@@ -2525,7 +2532,9 @@ export async function boot() {
         return;
       }
       lightCandidates.push({ light: o, score: d / range });
-    });
+    };
+    for (const o of staticPointLights) consider(o);
+    for (const e of explosions) if (e.light) consider(e.light);
     lightCandidates.sort((a, b) => a.score - b.score);
     for (let i = 0; i < lightCandidates.length; i++) {
       lightCandidates[i].light.visible = i < lightCap;
@@ -2536,17 +2545,34 @@ export async function boot() {
   // 三档画质：0 全画质、1 均衡、2 流畅。循环根据实测
   // FPS 在机器吃力时降档，恢复后再升回。
   // 软件渲染器从 2 档起步，绝不开启阴影。
+  // 除了档位，再叠加一层 renderScale：帧率不足时把内部渲染
+  // 分辨率降到 0.55 倍再由浏览器放大。像素工作量与分辨率平方
+  // 成正比，这一步对低配 GPU 往往比减少网格更立竿见影。
+  let renderScale = 1;
+  function applyRenderSize() {
+    const dprCap = perfMode
+      ? (qualityLevel === 0 ? 0.8 : qualityLevel === 1 ? 0.7 : 0.6)
+      : (qualityLevel === 0 ? 1 : qualityLevel === 1 ? 0.85 : 0.7);
+    const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap) * renderScale);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    state.renderScale = +renderScale.toFixed(2);
+    state.renderDpr = +dpr.toFixed(2);
+  }
   function applyQuality(level) {
     qualityLevel = THREE.MathUtils.clamp(level, 0, 2);
-    const dprCap = qualityLevel === 0 ? 1.5 : qualityLevel === 1 ? 1.25 : 1;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    applyRenderSize();
     renderer.shadowMap.enabled = !lowSpec && qualityLevel < 2;
-    lightCap = qualityLevel === 0 ? 8 : qualityLevel === 1 ? 5 : 2;
+    // 可见点光会进入所有受光材质的着色器，数量直接影响每像素成本。
+    lightCap = qualityLevel === 0 ? 4 : qualityLevel === 1 ? 3 : 1;
     state.quality = qualityLevel;
     state.lightCap = lightCap;
     cullPointLights();
   }
+
+  // 地标 / 机场的数百个静态网格按材质合批，减少绘制调用。
+  // 必须在 cullGroups 计算包围盒之前完成，剔除才能基于合并后的几何。
+  state.batchStatics = batchWorldStatics(scene);
 
   // ------------------------------------------------------------------ 主循环
   const _camTmp = new THREE.Vector3();
@@ -2591,9 +2617,87 @@ export async function boot() {
   const cityChunks = [];
   if (lowSpec) scene.traverse((o) => { if (o.isInstancedMesh && o.userData.isChunk) {
     const c = o.boundingSphere ? o.boundingSphere.center : null;
-    cityChunks.push({ mesh: o, x: c ? c.x : 0, z: c ? c.z : 0 });
+    cityChunks.push({ mesh: o, x: c ? c.x : 0, z: c ? c.z : 0, r: o.boundingSphere ? o.boundingSphere.radius : 0 });
   } });
   let chunkTick = 0;
+  let groupTick = 0;
+  // 地标 / 机场是几百个网格组成的大型静态组。雾在远处已遮掉大半，
+  // 再远的整组建筑提交绘制纯属浪费 —— 按距离整组隐藏。
+  const cullGroups = [];
+  const _groupBox = new THREE.Box3();
+  const _groupCenter = new THREE.Vector3();
+  for (const o of scene.children) {
+    if (!o.isGroup || !/^(landmark-|airfield)/.test(o.name || '')) continue;
+    // 这些组的原点是 (0,0,0)，子网格用世界坐标，
+    // 所以必须用包围盒中心而不是 group.position 判断距离。
+    _groupBox.setFromObject(o);
+    _groupBox.getCenter(_groupCenter);
+    cullGroups.push({ obj: o, x: _groupCenter.x, z: _groupCenter.z });
+  }
+
+  // ---- 实例级视锥剔除 ------------------------------------------------
+  // Three.js 对 InstancedMesh 只按整批包围球剔除：一个 600m 大块里
+  // 上万个窗户只要块边缘在视野内就全部进顶点着色器。这里逐实例做
+  // 视锥测试，把可见实例的原始矩阵紧凑重排到缓冲区前部，只上传变化段。
+  const instCullMeshes = [];
+  scene.traverse((o) => {
+    if (o.isInstancedMesh && o.userData.cull && o.userData.cull.count >= 300) instCullMeshes.push(o);
+  });
+  const _pv = new THREE.Matrix4();
+  const _planes = [new THREE.Plane(), new THREE.Plane(), new THREE.Plane(),
+                   new THREE.Plane(), new THREE.Plane(), new THREE.Plane()];
+  const _lastCullPos = new THREE.Vector3(1e9, 0, 0);
+  const _lastCullQuat = new THREE.Quaternion();
+  let instCullTick = 0;
+  function cullInstancesByFrustum(force) {
+    if (!instCullMeshes.length) return;
+    // 相机没明显移动就不重算（逐实例测试有成本）；软渲染每 12 帧才渲染一次，
+    // 真实 GPU 每帧渲染但玩家移动时才会触发，空闲时几乎零开销。
+    const moved = camera.position.distanceToSquared(_lastCullPos) > 9 ||
+      Math.abs(camera.quaternion.dot(_lastCullQuat)) < 0.9995;
+    if (!force && !moved && (instCullTick++ % 30) !== 0) return;
+    _lastCullPos.copy(camera.position);
+    _lastCullQuat.copy(camera.quaternion);
+
+    camera.updateMatrixWorld();
+    _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const e = _pv.elements;
+    // Gribb-Hartmann：row(r) = [e[r], e[4+r], e[8+r], e[12+r]]（列主序矩阵的行）。
+    // left/right = row3 ± row0, bottom/top = row3 ± row1, near/far = row3 ± row2。
+    const setP = (p, r, s) => p.setComponents(
+      e[3] + s * e[r], e[7] + s * e[4 + r], e[11] + s * e[8 + r], e[15] + s * e[12 + r]).normalize();
+    setP(_planes[0], 0, 1); setP(_planes[1], 0, -1);
+    setP(_planes[2], 1, 1); setP(_planes[3], 1, -1);
+    setP(_planes[4], 2, 1); setP(_planes[5], 2, -1);
+
+    const pl = _planes;
+    for (const mesh of instCullMeshes) {
+      if (!mesh.visible) continue;               // 整块已被距离剔除
+      const meta = mesh.userData.cull;
+      const raw = meta.raw, centers = meta.centers, radii = meta.radii, n = meta.count;
+      const arr = mesh.instanceMatrix.array;
+      let w = 0;
+      for (let i = 0; i < n; i++) {
+        const x = centers[i * 3], y = centers[i * 3 + 1], z = centers[i * 3 + 2], r = radii[i];
+        // 球心到所有平面均在 -r 内 => 可见（含相交）
+        let visible = true;
+        for (let k = 0; k < 6; k++) {
+          const p = pl[k];
+          if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < -r) { visible = false; break; }
+        }
+        if (!visible) continue;
+        const src = i * 16, dst = w * 16;
+        for (let j = 0; j < 16; j++) arr[dst + j] = raw[src + j];
+        w++;
+      }
+      // 数量相同也可能换了实例集合（相机平移），每次执行剔除都要上传。
+      mesh.count = w;
+      mesh.instanceMatrix.clearUpdateRanges();
+      if (w > 0) mesh.instanceMatrix.addUpdateRange(0, w * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   let frameCount = 0;
   let fpsWindowStart = performance.now();
   let fpsWindowFrames = 0;
@@ -2617,12 +2721,28 @@ export async function boot() {
       const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
         ? state.currentCar.position : player.position;
       const px = focus.x, pz = focus.z;
-      const radius = wantFar + 120;
+      const radius = wantFar * 0.9;
       for (const ch of cityChunks) {
-        const dx = ch.x - px, dz = ch.z - pz;
+        // 用包围球半径修正中心距离：大区块的边缘可能就在身边，
+        // 只按中心判断会把近在眼前的建筑整块隐藏。
+        const dx = Math.max(0, Math.abs(ch.x - px) - ch.r);
+        const dz = Math.max(0, Math.abs(ch.z - pz) - ch.r);
         ch.mesh.visible = (dx * dx + dz * dz) < radius * radius;
       }
     }
+    // 远处大型组整组剔除（每 6 帧检查一次即可，不需要逐帧）。
+    if (cullGroups.length && (groupTick++ % 6) === 0) {
+      const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
+        ? state.currentCar.position : player.position;
+      // 雾在 900 米外已遮掉大半，再远的整组建筑不必提交绘制。
+      const limit = state.mode === 'flying' ? 1700 : 950;
+      const lim2 = limit * limit;
+      for (const g of cullGroups) {
+        const dx = g.x - focus.x, dz = g.z - focus.z;
+        g.obj.visible = (dx * dx + dz * dz) < lim2;
+      }
+    }
+
     // 限制每帧 dt 以保证稳定，但不能让慢帧饿死模拟：
     // 20 fps 的帧仍然推进完整 50 ms（真实时间速度）。
     const rawDt = Math.min(clock.getDelta(), 0.1);
@@ -2663,6 +2783,15 @@ export async function boot() {
       msNode.textContent = shownLatency.toFixed(1);
       fpsNode.className = shownFps >= 50 ? 'good' : shownFps >= 30 ? 'mid' : 'bad';
       msNode.className = shownLatency <= 20 ? 'good' : shownLatency <= 33 ? 'mid' : 'bad';
+      // 画质已到最低档仍不流畅时，继续下调内部渲染分辨率；
+      // 帧率恢复后再逐步调回，避免反复震荡。
+      if (shownFps < 34 && renderScale > 0.55) {
+        renderScale = Math.max(0.55, +(renderScale - 0.09).toFixed(2));
+        applyRenderSize();
+      } else if (shownFps > 54 && renderScale < 1) {
+        renderScale = Math.min(1, +(renderScale + 0.05).toFixed(2));
+        applyRenderSize();
+      }
       perfWindowStart = nowMs; perfWindowFrames = 0;
     }
 
@@ -3156,14 +3285,19 @@ export async function boot() {
     // 会让自动化测试里的游戏逻辑饿死。跳过大部分渲染帧；
     // 画布保留最后一帧，截图仍然可用。真实 GPU
     // （非 lowSpec）始终每帧渲染。
-    if (!lowSpec || (frameCount++ % 12) === 0) renderer.render(scene, camera);
+    const doRender = !lowSpec || (frameCount++ % 12) === 0;
+    if (doRender) {
+      // 渲染前把视锥外实例剔除掉（相机矩阵刚在上面更新完）。
+      cullInstancesByFrustum();
+      renderer.render(scene, camera);
+    }
   }
 
   // 尺寸变化
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    applyRenderSize();
   });
 
   makeWindowsGlow(city);
@@ -3181,7 +3315,7 @@ export async function boot() {
     subwaySystem, SUBWAY_LINES, SUBWAY_LEVEL, PLATFORM_FLOOR_Y,
     openMetroPanel, closeMetroPanel, buyMetroTicket,
     taxiSystem, FARE, tryTaxiAction, openRidePanel, closeRidePanel, callRideTo,
-    cullPointLights, applyQuality,
+    cullPointLights, applyQuality, cullInstancesByFrustum, instCullMeshes,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
     cantonTower, cantonSpecs, cantonRadiusAt,
