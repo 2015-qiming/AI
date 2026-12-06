@@ -1,0 +1,190 @@
+{
+  "renderMs": {
+    "min": 27.8,
+    "median": 94.7,
+    "max": 1979.9
+  },
+  "info": {
+    "calls": 1265,
+    "triangles": 637448,
+    "points": 0,
+    "lines": 528,
+    "geometries": 844,
+    "textures": 30,
+    "programs": 20
+  },
+  "scene": {
+    "mesh": 6333,
+    "instanced": 973,
+    "instances": 211115,
+    "points": 0,
+    "lights": 59,
+    "visibleLights": 3,
+    "sprites": 71,
+    "lines": 2
+  },
+  "breakdown": [
+    {
+      "name": "city",
+      "mesh": 755,
+      "inst": 852,
+      "instCount": 135463,
+      "lights": 0
+    },
+    {
+      "name": "landmark-中心大厦",
+      "mesh": 197,
+      "inst": 4,
+      "instCount": 1591,
+      "lights": 0
+    },
+    {
+      "name": "landmark-中心大厦2",
+      "mesh": 197,
+      "inst": 4,
+      "instCount": 1591,
+      "lights": 0
+    },
+    {
+      "name": "landmark-中心大厦3",
+      "mesh": 197,
+      "inst": 4,
+      "instCount": 1591,
+      "lights": 0
+    },
+    {
+      "name": "airfield",
+      "mesh": 160,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 6
+    },
+    {
+      "name": "airfield-2",
+      "mesh": 155,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 6
+    },
+    {
+      "name": "airfield-shenzhen",
+      "mesh": 155,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 6
+    },
+    {
+      "name": "landmark-哈里发塔",
+      "mesh": 109,
+      "inst": 4,
+      "instCount": 4758,
+      "lights": 0
+    },
+    {
+      "name": "landmark-上海中心大厦",
+      "mesh": 73,
+      "inst": 6,
+      "instCount": 3985,
+      "lights": 0
+    },
+    {
+      "name": "landmark-东京晴空塔",
+      "mesh": 59,
+      "inst": 4,
+      "instCount": 995,
+      "lights": 0
+    },
+    {
+      "name": "landmark-国王塔",
+      "mesh": 57,
+      "inst": 4,
+      "instCount": 5281,
+      "lights": 0
+    },
+    {
+      "name": "subway-train-TR002",
+      "mesh": 60,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    },
+    {
+      "name": "subway-train-TR004",
+      "mesh": 60,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    },
+    {
+      "name": "landmark-平安金融中心",
+      "mesh": 54,
+      "inst": 4,
+      "instCount": 3657,
+      "lights": 0
+    },
+    {
+      "name": "landmark-华润大厦",
+      "mesh": 54,
+      "inst": 4,
+      "instCount": 2070,
+      "lights": 0
+    },
+    {
+      "name": "subway-train-TR001",
+      "mesh": 58,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    },
+    {
+      "name": "subway-train-TR003",
+      "mesh": 58,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    },
+    {
+      "name": "subway-train-TR005",
+      "mesh": 56,
+      "inst": 0,
+      "instCount": 0,
+      "lights": 1
+    }
+  ],
+  "reuse": {
+    "uniqueMaterials": 2056,
+    "uniqueGeometries": 5550,
+    "topMaterials": [
+      729,
+      249,
+      78,
+      66,
+      63,
+      60,
+      53,
+      50
+    ],
+    "topGeometries": [
+      729,
+      626,
+      50,
+      36,
+      36,
+      36,
+      35,
+      18
+    ]
+  },
+  "state": {
+    "fps": 2331.6,
+    "measuredFps": 0,
+    "quality": 2,
+    "activePointLights": 0,
+    "pixelRatio": 1,
+    "shadows": false,
+    "drawingBuffer": [
+      1600,
+      900
+    ]
+  }
+}
