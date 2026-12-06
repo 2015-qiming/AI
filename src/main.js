@@ -39,6 +39,7 @@ import { RobberySystem } from './robbery.js';
 import { ReportSystem } from './report.js';
 import { AICitizenBrain } from './ai.js';
 import { KidnapSystem } from './kidnap.js';
+import { MilitarySystem, FACTIONS as MILITARY_FACTIONS } from './military.js';
 
 const ROBBERY_LABEL = { shop: '收银台', npc: '路人', ped: '行人', car: '车辆' };
 
@@ -54,17 +55,20 @@ export async function boot() {
   setProgress(0.08, '初始化渲染器…');
 
   // ------------------------------------------------------------------ 渲染器
-  // ?perf=1 —— 性能优先模式：为高帧率牺牲抗锯齿、远景和阴影。
+  // 默认低画质：三座城市 + 地标 + 军队的网格量对浏览器压力很大，
+  // 稳定优先。只有显式加 ?high=1 才恢复阴影 / 抗锯齿 / 高分辨率。
   const perfMode = /[?&]perf=1/.test(location.search);
-  const renderer = new THREE.WebGLRenderer({ antialias: !perfMode, powerPreference: 'high-performance' });
-  // 软件渲染器（SwiftShader，用于自动化测试和无 GPU 的机器）
-  // 承受不起 3 倍大城的阴影 / 抗锯齿。检测后优雅降级；
-  // 真实 GPU 保持全画质路径不变。
+  const highParam = /[?&]high=1/.test(location.search);
+  const renderer = new THREE.WebGLRenderer({
+    antialias: highParam && !perfMode,
+    powerPreference: 'high-performance',
+  });
+  // 软件渲染器（SwiftShader / 无 GPU）始终走低画质，即使加了 ?high=1。
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpuName = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
   const isSoftware = /swiftshader|llvmpipe|software/i.test(gpuName);
-  const lowSpec = isSoftware || /[?&]low=1/.test(location.search);
+  const lowSpec = !highParam || isSoftware || /[?&]low=1/.test(location.search);
   // 1440p/4K 屏上高 DPR 会让像素工作量翻几倍，收益却很小。
   // 默认封顶 1.0（比原来的 1.5 少一半以上像素），性能模式更低。
   renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, perfMode ? 0.8 : 1));
@@ -547,7 +551,7 @@ export async function boot() {
   // 不把街区合并成一池（合并会把山后城行人/市民摊薄到深圳街区上）。
   const satelliteRects = city2.blockRects || satelliteBlockRects();
   const shenzhenRects = shenzhenCity.blockRects || [];
-  const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ }, satelliteRects, shenzhenRects);
+  const traffic = new Traffic(scene, layout, colliders, cars, 8, { x: startX, z: startZ }, satelliteRects, shenzhenRects);
   const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ }, satelliteRects, shenzhenRects);
 
   // ------------------------------------------------------------------ 警察
@@ -571,10 +575,10 @@ export async function boot() {
     distance: 6.2,
     wanted: 0,
     wantedTimer: 0,
-    cash: 250,
+    cash: 1250,
     stolenCash: 0,         // 未洗白的赃款；被捕时没收
     time: 18.5,            // 小时 0-24
-    dayLength: 300,        // 一整天对应的秒数
+    dayLength: 1300,        // 一整天对应的秒数
     hp: 100,
     weapon: 0,             // 当前武器索引（见 WEAPONS）
     sleeping: false,       // 睡眠淡出动画播放期间为 true
@@ -782,6 +786,38 @@ export async function boot() {
     return true;
   }
   state.callPolice = callPolice;
+
+  // ------------------------------------------------------------------ 军队 / 城市战争
+  // 三座城市作为交战城邦：平时驻军巡逻，定期互相宣战并齐射导弹。
+  // 导弹命中回调复用现有的爆炸伤害链（市民 / 警察 / 车辆 / 玩家）。
+  const military = new MilitarySystem(scene, {
+    lowSpec,
+    onToast: (msg, kind, ms) => hud.toast(msg, kind, ms),
+    onImpact: (center, radius, damage, fromId, toId) => {
+      const fromName = MILITARY_FACTIONS.find((f) => f.id === fromId)?.name || '敌军';
+      explodeAt(center, radius, Math.round(damage * 0.8), `${fromName}的导弹轰炸`, Math.round(damage * 1.4));
+    },
+  });
+
+  // M：宣战 / 停火；J：从离玩家最近的城市向另一座城市发射一枚导弹。
+  function toggleWar() {
+    if (!state.started) return;
+    military.toggleWar();
+  }
+  function launchPlayerMissile() {
+    if (!state.started) return;
+    const focus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
+      ? state.currentCar.position : player.position;
+    const list = military.factions;
+    const nearest = list.slice().sort((a, b) =>
+      Math.hypot(a.campX - focus.x, a.campZ - focus.z) - Math.hypot(b.campX - focus.x, b.campZ - focus.z))[0];
+    const target = list.find((f) => f !== nearest);
+    const res = military.launchMissile(nearest.id, target.id);
+    if (!res.ok) hud.toast(res.reason, 'bad', 2000);
+    else hud.toast(`🚀 ${nearest.name} 向 ${target.name} 发射导弹 · ${Math.round(res.distance)} 米`, 'gold', 3200);
+  }
+  state.toggleWar = toggleWar;
+  state.launchMissile = launchPlayerMissile;
 
   // ------------------------------------------------------------------ 市民 AI
   // 附近市民的「巡逻 / 抢劫玩家」意图由服务端智谱 GLM 定期给出，
@@ -1043,7 +1079,7 @@ export async function boot() {
   }
 
   // 范围爆炸：伤害爆炸点附近所有目标并推开车辆。
-  function explodeAt(center, radius, damage) {
+  function explodeAt(center, radius, damage, reason = '被自己的火箭炸伤', playerDamage = 28) {
     spawnExplosion(center, radius);
     window.__EXPLOSIONS__ = (window.__EXPLOSIONS__ || 0) + 1;
     const within = (pos) => Math.hypot(pos.x - center.x, pos.z - center.z) <= radius;
@@ -1063,8 +1099,8 @@ export async function boot() {
       c.velocity.x += (dx / l) * 12;
       c.velocity.z += (dz / l) * 12;
     }
-    // 火箭弹打到自己也会受伤
-    if (within(player.position)) damagePlayer(28, '被自己的火箭炸伤');
+    // 火箭弹 / 导弹命中范围内的人也会受伤
+    if (within(player.position)) damagePlayer(playerDamage, reason);
   }
 
   function raySphere(o, d, c, r) {
@@ -1292,6 +1328,36 @@ export async function boot() {
     el('weaponName').textContent = w.name;
     el('weaponIcon').textContent = w.splash ? '✦' : w.id === 'rifle' ? '▬' : '▰';
     el('weaponHud').classList.toggle('show', state.mode === 'foot');
+
+    // 战况面板：三城兵力 / 导弹 / 交战双方
+    {
+      const ms = military.status();
+      const hudPanel = el('warHud');
+      hudPanel.classList.toggle('war', ms.phase === 'war');
+      el('warTag').textContent = ms.phase === 'war'
+        ? `⚔ 交战中 ${Math.floor(ms.war.elapsed / 60)}:${String(ms.war.elapsed % 60).padStart(2, '0')}`
+        : ms.phase === 'ceasefire' ? '🕊 停火整顿' : '⚑ 和平时期';
+      const holder = el('warFactions');
+      if (holder.children.length !== ms.factions.length) {
+        holder.innerHTML = ms.factions.map((f) =>
+          `<div class="warFaction" data-id="${f.id}"><span class="dot" style="background:${f.color}"></span>` +
+          `<span class="nm">${f.short}</span><span class="bar"><i style="background:${f.color}"></i></span>` +
+          `<span class="pct"></span></div>`).join('');
+      }
+      for (const f of ms.factions) {
+        const row = holder.querySelector(`[data-id="${f.id}"]`);
+        if (!row) continue;
+        row.querySelector('.bar i').style.width = `${f.strength}%`;
+        row.querySelector('.pct').textContent = `${f.strength}%`;
+      }
+      el('warVs').innerHTML = ms.war
+        ? `<span style="color:${ms.war.a.color}">${ms.war.a.short}</span> ` +
+          `<span>${ms.war.a.strength}</span><span class="vs">VS</span>` +
+          `<span>${ms.war.b.strength}</span> <span style="color:${ms.war.b.color}">${ms.war.b.short}</span>` +
+          `<span style="margin-left:auto;color:#ff9b6a">导弹 ${ms.missilesInFlight}</span>`
+        : `<span style="color:#7fa0b6">下次可能开战：${ms.nextWarIn === null ? '关闭' : ms.nextWarIn + 's'}</span>` +
+          `<span style="margin-left:auto;color:#7fa0b6">已交战 ${ms.warsFought} 次</span>`;
+    }
 
     // 时钟
     const h = Math.floor(state.time);
@@ -2101,6 +2167,9 @@ export async function boot() {
     if (e.code === 'KeyK') { if (state.started) doKidnap(); }
     if (e.code === 'KeyL') { if (state.started) doSilence(); }
     if (e.code === 'KeyB') { if (state.started) callPolice(); }
+    // 军队：M 宣战/停火，J 手动发射导弹
+    if (e.code === 'KeyM') { toggleWar(); return; }
+    if (e.code === 'KeyJ') { launchPlayerMissile(); return; }
     // 武器选择（步行时有效）
     if (e.code === 'Digit1') selectWeapon(0);
     if (e.code === 'Digit2') selectWeapon(1);
@@ -2548,11 +2617,14 @@ export async function boot() {
   // 除了档位，再叠加一层 renderScale：帧率不足时把内部渲染
   // 分辨率降到 0.55 倍再由浏览器放大。像素工作量与分辨率平方
   // 成正比，这一步对低配 GPU 往往比减少网格更立竿见影。
-  let renderScale = 1;
+  // 低画质默认不跑满分辨率，且动态回升也有上限，避免 Edge 在
+  // 高 DPI 屏上因像素工作量过大而崩溃。
+  const maxRenderScale = lowSpec ? 0.85 : 1;
+  let renderScale = maxRenderScale;
   function applyRenderSize() {
     const dprCap = perfMode
       ? (qualityLevel === 0 ? 0.8 : qualityLevel === 1 ? 0.7 : 0.6)
-      : (qualityLevel === 0 ? 1 : qualityLevel === 1 ? 0.85 : 0.7);
+      : (qualityLevel === 0 ? 0.9 : qualityLevel === 1 ? 0.8 : 0.7);
     const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap) * renderScale);
     renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -2751,11 +2823,12 @@ export async function boot() {
 
     // 测量真实墙钟 FPS（rawDt 已被钳制，不能用于此）。
     // 两个慢窗口降一档；四个健康窗口升回一档。
-    fpsWindowFrames++;
+    // 帧数在真正渲染后才计数（见主循环末尾 doRender 块），确保 HUD 与
+    // 自适应都反映真实画面帧率，而非被跳帧掩盖的逻辑帧率。
     const nowMs = performance.now();
     const windowMs = nowMs - fpsWindowStart;
     if (windowMs >= 2000) {
-      const measured = fpsWindowFrames * 1000 / windowMs;
+      const measured = Math.max(1, fpsWindowFrames) * 1000 / windowMs;
       state.measuredFps = Math.round(measured);
       if (!document.hidden && measured < 42 && qualityLevel < 2) {
         lowFpsWindows++; highFpsWindows = 0;
@@ -2770,11 +2843,10 @@ export async function boot() {
     }
 
     // 右上角帧数 / 延迟：500ms 真实墙钟窗口，不用被钳制的 dt，
-    // 这样掉帧时延迟数字也能如实反映出来。
-    perfWindowFrames++;
+    // 这样掉帧时延迟数字也能如实反映出来（帧数在渲染后计数）。
     const perfSpan = nowMs - perfWindowStart;
     if (perfSpan >= 500) {
-      const frames = perfWindowFrames;
+      const frames = Math.max(1, perfWindowFrames); // 降频渲染时窗口内可能一帧未渲染，避免除零
       const shownFps = Math.round(frames * 1000 / perfSpan);
       const shownLatency = perfSpan / frames;
       const fpsNode = el('fpsVal');
@@ -2788,8 +2860,8 @@ export async function boot() {
       if (shownFps < 34 && renderScale > 0.55) {
         renderScale = Math.max(0.55, +(renderScale - 0.09).toFixed(2));
         applyRenderSize();
-      } else if (shownFps > 54 && renderScale < 1) {
-        renderScale = Math.min(1, +(renderScale + 0.05).toFixed(2));
+      } else if (shownFps > 54 && renderScale < maxRenderScale) {
+        renderScale = Math.min(maxRenderScale, +(renderScale + 0.05).toFixed(2));
         applyRenderSize();
       }
       perfWindowStart = nowMs; perfWindowFrames = 0;
@@ -2854,6 +2926,10 @@ export async function boot() {
       traffic.update(dt, player.position, state.mode === 'driving' ? state.currentCar : null);
       npcMgr.update(dt, player.position);
       reports.update(dt);
+      // 军队：城市间战争与导弹（焦点跟随当前载具）
+      const armyFocus = (state.mode === 'driving' || state.mode === 'flying') && state.currentCar
+        ? state.currentCar.position : player.position;
+      military.update(dt, armyFocus);
 
       // 市民 AI：定期向服务端请求意图，写入每个市民的 aiIntent / aiMood / lines
       const allCitizens = [...npcMgr.list, ...traffic.peds];
@@ -3281,12 +3357,17 @@ export async function boot() {
       if (shadowRefreshT <= 0) { renderer.shadowMap.needsUpdate = true; shadowRefreshT = 0.2; }
     }
 
-    // 软件渲染器下每帧渲染 3 倍大城慢得无法接受，
-    // 会让自动化测试里的游戏逻辑饿死。跳过大部分渲染帧；
-    // 画布保留最后一帧，截图仍然可用。真实 GPU
-    // （非 lowSpec）始终每帧渲染。
-    const doRender = !lowSpec || (frameCount++ % 12) === 0;
+    // 只有真正的软件渲染器（SwiftShader / llvmpipe，无 GPU）才需要跳过
+    // 大部分渲染帧，否则像素渲染会把游戏逻辑饿死；画布保留最后一帧，
+    // 截图仍可用。普通玩家即使默认 lowSpec=true（没加 ?high=1），也有
+    // 真实 GPU，必须每帧渲染 —— 否则逻辑帧 60+ 但画面只有 5 FPS，
+    // 表现为「帧数显示很高、画面却一卡一卡」。
+    const doRender = !isSoftware || (frameCount++ % 12) === 0;
     if (doRender) {
+      // 只统计真正渲染出来的帧：HUD 帧数与画质/分辨率自适应都基于画面帧率，
+      // 这样掉帧时才会如实降档提帧，而不是被虚高的逻辑帧蒙蔽。
+      fpsWindowFrames++;
+      perfWindowFrames++;
       // 渲染前把视锥外实例剔除掉（相机矩阵刚在上面更新完）。
       cullInstancesByFrustum();
       renderer.render(scene, camera);
@@ -3315,6 +3396,7 @@ export async function boot() {
     subwaySystem, SUBWAY_LINES, SUBWAY_LEVEL, PLATFORM_FLOOR_Y,
     openMetroPanel, closeMetroPanel, buyMetroTicket,
     taxiSystem, FARE, tryTaxiAction, openRidePanel, closeRidePanel, callRideTo,
+    military, toggleWar, launchPlayerMissile,
     cullPointLights, applyQuality, cullInstancesByFrustum, instCullMeshes,
     towers, towerSpecs, rideElevator, nearElevator, syncInteriorState,
     landmarks, landmarkSpecs, goToFloor, openFloorPanel, closeFloorPanel,
