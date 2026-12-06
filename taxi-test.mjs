@@ -74,7 +74,7 @@ const init = await ev(`(() => { const g = window.__GAME__; const s = g.taxiSyste
   spots: s.spots.length, destinations: s.destinations.length,
   painted: s.taxis.every(c => c.group.children.some(o => o.isGroup)),
 }; })()`);
-check('四辆可驾驶出租车加入车辆列表', init.taxis === 4 && init.cars === 4 && init.painted, JSON.stringify(init));
+check('六辆可驾驶出租车加入车辆列表', init.taxis === 6 && init.cars === 6 && init.painted, JSON.stringify(init));
 check('路边生成具名 AI 乘客与目的地', init.customers >= 8 && init.named,
   `乘客=${init.customers} 生成点=${init.spots} 目的地=${init.destinations}`);
 

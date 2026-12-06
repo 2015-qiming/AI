@@ -43,8 +43,16 @@ export const SUBWAY_LINES = [
     stations: ['petronas', 'wtc', 'kingdom', 'eiffel', 'airport_satellite'],
   },
   {
+    id: 'S2', name: '3号线 · 深圳市中心线', color: 0x8affc0, fare: 15, speed: 26,
+    stations: ['pingan', 'kk100', 'huarun', 'diwang', 'airport_shenzhen'],
+  },
+  {
     id: 'X1', name: '城际快线 · 穿山隧道', color: 0xff7aa2, fare: 45, speed: 34,
     stations: ['canton', 'kingdom'], tunnel: true,
+  },
+  {
+    id: 'X2', name: '深港快线 · 山后城↔深圳', color: 0xc79bff, fare: 45, speed: 34,
+    stations: ['airport_satellite', 'pingan'], tunnel: true,
   },
 ];
 

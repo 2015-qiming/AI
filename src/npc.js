@@ -356,10 +356,11 @@ export class NPC {
 }
 
 export class NPCManager {
-  constructor(scene, layout, playerPos = null, extraRects = []) {
+  constructor(scene, layout, playerPos = null, extraRects = [], shenzhenRects = []) {
     this.scene = scene;
     this.layout = layout;
-    this.extraRects = extraRects;  // 山后城街区，生成额外的具名市民
+    this.extraRects = extraRects;        // 山后城街区：独立配额的具名市民
+    this.shenzhenRects = shenzhenRects;  // 深圳市中心街区：单独一批具名市民
     this.list = [];
     this._spawn(playerPos);
   }
@@ -394,14 +395,20 @@ export class NPCManager {
       this.list.push(npc);
     }
 
-    // 山后城也安排具名市民（复用预设性格），让塔楼街区有生气。
-    if (this.extraRects.length) {
-      const count = Math.min(16, this.extraRects.length);
-      for (let k = 0; k < count; k++) {
-        const rect = this.extraRects[(k * 13 + 7) % this.extraRects.length];
-        const preset = NPC_PRESETS[(k + 3) % NPC_PRESETS.length];
-        this.list.push(new NPC(this.scene, rect, preset));
-      }
+    // 卫星城也安排具名市民（复用预设性格），让塔楼与深圳街区有生气。
+    // 山后城与深圳各自独立配额，避免合并街区后相互稀释。
+    this._spawnExtraNPCs(this.extraRects, 16);
+    this._spawnExtraNPCs(this.shenzhenRects, 4);
+  }
+
+  // 在给定街区集合里布置一批具名市民（每个城区独立调用，互不摊薄）。
+  _spawnExtraNPCs(rects, count) {
+    if (!rects || !rects.length) return;
+    const n = Math.min(count, rects.length);
+    for (let k = 0; k < n; k++) {
+      const rect = rects[(k * 13 + 7) % rects.length];
+      const preset = NPC_PRESETS[(k + 3) % NPC_PRESETS.length];
+      this.list.push(new NPC(this.scene, rect, preset));
     }
   }
 

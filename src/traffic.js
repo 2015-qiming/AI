@@ -5,14 +5,15 @@ import { Car } from './car.js';
 const AI_COLORS = [0x2e8b7a, 0x8a8f99, 0x24304a, 0xb8860b, 0x6a2c70, 0xd0d0d0, 0x34495e, 0xc0392b, 0x2f6d3a];
 
 export class Traffic {
-  constructor(scene, layout, colliders, cars, count = 10, spawnPos = null, extraRects = []) {
+  constructor(scene, layout, colliders, cars, count = 10, spawnPos = null, extraRects = [], shenzhenRects = []) {
     this.scene = scene;
     this.layout = layout;
     this.colliders = colliders;
     this.cars = cars;      // 共享列表（也包括玩家拥有的车）
     this.lines = layout.roadLines;
     this.spawnPos = spawnPos || { x: 0, z: 0 };
-    this.extraRects = extraRects;  // 山后城等卫星城街区，让远处也有人走动
+    this.extraRects = extraRects;      // 山后城街区：独立于深圳分配，避免相互稀释人气
+    this.shenzhenRects = shenzhenRects; // 深圳市中心街区：单独一批行人，新城也有人走动
     this.vehicles = [];
     this.peds = [];
 
@@ -81,20 +82,26 @@ export class Traffic {
       this.peds.push(new Pedestrian(this.scene, this.colliders, p, { x0, x1, z0, z1 }));
     }
 
-    // 山后城单独布置行人：按街区均匀散布，让塔楼周边有人气。
-    if (this.extraRects.length) {
-      const pad = 3.2;
-      for (let i = 0; i < 60; i++) {
-        const rect = this.extraRects[(i * 17 + 5) % this.extraRects.length];
-        const x0 = rect.x0 - pad, x1 = rect.x1 + pad, z0 = rect.z0 - pad, z1 = rect.z1 + pad;
-        const t = Math.random();
-        let p;
-        if (t < 0.25) p = new THREE.Vector3(x0 + Math.random() * (x1 - x0), 0, z0);
-        else if (t < 0.5) p = new THREE.Vector3(x0 + Math.random() * (x1 - x0), 0, z1);
-        else if (t < 0.75) p = new THREE.Vector3(x0, 0, z0 + Math.random() * (z1 - z0));
-        else p = new THREE.Vector3(x1, 0, z0 + Math.random() * (z1 - z0));
-        this.peds.push(new Pedestrian(this.scene, this.colliders, p, { x0, x1, z0, z1 }));
-      }
+    // 卫星城区单独布置行人：按街区均匀散布，让塔楼/新城周边有人气。
+    // 山后城与深圳各自独立配额，避免深圳街区并入后把山后城的行人稀释掉。
+    this._spawnExtraPeds(this.extraRects, 60);
+    this._spawnExtraPeds(this.shenzhenRects, 16);
+  }
+
+  // 在给定街区集合里布置一批行人（每个城区独立调用，互不摊薄）。
+  _spawnExtraPeds(rects, count) {
+    if (!rects || !rects.length) return;
+    const pad = 3.2;
+    for (let i = 0; i < count; i++) {
+      const rect = rects[(i * 17 + 5) % rects.length];
+      const x0 = rect.x0 - pad, x1 = rect.x1 + pad, z0 = rect.z0 - pad, z1 = rect.z1 + pad;
+      const t = Math.random();
+      let p;
+      if (t < 0.25) p = new THREE.Vector3(x0 + Math.random() * (x1 - x0), 0, z0);
+      else if (t < 0.5) p = new THREE.Vector3(x0 + Math.random() * (x1 - x0), 0, z1);
+      else if (t < 0.75) p = new THREE.Vector3(x0, 0, z0 + Math.random() * (z1 - z0));
+      else p = new THREE.Vector3(x1, 0, z0 + Math.random() * (z1 - z0));
+      this.peds.push(new Pedestrian(this.scene, this.colliders, p, { x0, x1, z0, z1 }));
     }
   }
 

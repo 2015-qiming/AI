@@ -11,7 +11,10 @@ export const WORLD = {
   mountain: { x: 0, z: -1750, halfW: 660, halfD: 210, height: 280 },
   city2: { cx: 0, cz: -2700, blocks: 11, block: 88, road: 20 },
   airfield2: { z: -3420, x0: -300, x1: 300, taxiStartZ: -3296 },
-  worldLimit: 3800,
+  // 深圳市中心：山后城以东的独立街区，中间有深圳河贯通。
+  shenzhen: { cx: 1500, cz: -2900, blocks: 9, block: 88, road: 20 },
+  airfield3: { z: -3620, x0: 1240, x1: 1840, taxiStartZ: -3480 },
+  worldLimit: 4200,
 };
 
 // 确定性随机数，让卫星城在多次加载后保持一致。

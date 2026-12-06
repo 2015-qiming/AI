@@ -78,12 +78,12 @@ const initial = await ev(`(() => { const g = window.__GAME__, hs = g.helicopters
     isHeli: h.isHelicopter === true, isPlane: h.isPlane === true,
     y: h.position.y, grounded: h.onGround, col: h.collective, name: h.name,
     planeNames: g.planes.filter(p => !p.isHelicopter).map(p => p.name) }; })()`);
-check('three helicopters parked on marked pads', initial.count === 3 && initial.pads === 3,
+check('four helicopters parked on marked pads', initial.count === 4 && initial.pads === 4,
   `count=${initial.count} pads=${initial.pads}`);
 check('helicopter model has rotor / tail rotor / skids', initial.rotor && initial.tail && initial.skids >= 20,
   `parts=${initial.skids}`);
 check('helicopters share the aircraft interfaces', initial.inPlanes && initial.inCars && initial.inScene && initial.isHeli && initial.isPlane);
-check('four fixed-wing planes remain', initial.planeNames.length === 4, initial.planeNames.join(', '));
+check('six fixed-wing planes remain (two per airfield)', initial.planeNames.length === 6, initial.planeNames.join(', '));
 check('helicopter starts grounded with the collective down', initial.y === 0 && initial.grounded && initial.col === 0,
   `y=${initial.y} col=${initial.col}`);
 const nearCity = await ev(`(() => { const g = window.__GAME__, h = g.helicopters[0];

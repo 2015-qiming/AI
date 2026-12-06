@@ -9,9 +9,9 @@ const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const ICONS = {
   landmark: '★', airport: '✈', mountain: '▲', city: '▦',
-  building: '⌂', junction: '◇', coord: '◎', police: '警', metro: '地',
+  building: '⌂', junction: '◇', coord: '◎', police: '警', metro: '地', river: '≈',
 };
-const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔' };
+const KIND_NAMES = { shop: '便利店', garage: '车库', office: '办公楼', apartment: '公寓', tower: '大厦', landmark: '中心大厦', cantontower: '广州塔', shanghai: '上海中心大厦', orientalpearl: '东方明珠', burjkhalifa: '哈里发塔', tokyoskytree: '东京晴空塔', taipei101: '台北101', petronas: '吉隆坡双子塔', onewtc: '世贸中心一号', kingdomtower: '国王塔', eiffeltower: '埃菲尔铁塔', pingan: '平安金融中心', kk100: '京基100', huarun: '华润大厦', diwang: '地王大厦' };
 
 // ------------------------------------------------------------------ 地点索引
 export function buildPlaces(ctx) {
@@ -29,6 +29,12 @@ export function buildPlaces(ctx) {
   add('mountain', '巨山脚下', ['巨山', '山', '大山', '雪山', 'mountain', 'jushan'], M.x, M.z + M.halfD * 0.82 + 40, 'mountain', 90);
   add('city2', '山后城', ['山后城市', '第二城市', '卫星城', '后城', 'city2', 'satellite', 'shanhousheng'], city2.cx, city2.cz, 'city', 95);
   add('airport2', '第二机场', ['第二飞机场', '后山机场', 'airport2', 'airfield2', 'a2'], af2.start.x, af2.z, 'airport', 95);
+  // 深圳市中心：第三座城市与机场、穿城深圳河。
+  const SZ = WORLD.shenzhen;
+  add('shenzhen', '深圳市中心', ['深圳', '深圳市', '深圳中心', 'shenzhen', 'shenzhen city', '鹏城'], SZ.cx, SZ.cz, 'city', 96);
+  const af3 = airfields[2];
+  if (af3) add('airport3', '深圳机场', ['深圳飞机场', '宝安机场', '第三机场', 'shenzhen airport', 'szx', 'a3'], af3.start.x, af3.z, 'airport', 95);
+  add('shenzhenRiver', '深圳河', ['深圳河', '河流', 'shenzhen river'], SZ.cx, SZ.cz, 'river', 60);
   if (policeStation) {
     add('police', '警察局', ['警局', '警察局', '公安局', 'police', 'police station', 'station', 'jingju'],
       policeStation.door.x, policeStation.door.z, 'police', 80);
@@ -39,7 +45,7 @@ export function buildPlaces(ctx) {
     const kind = KIND_NAMES[it.spec.kind] || '建筑';
     const names = [kind, `${kind}${i + 1}`, `${kind} ${i + 1}`, `建筑${i + 1}`];
     if (it.spec.kind === 'apartment') names.push('睡觉', '床', 'bed', 'sleep', '公寓');
-    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc', 'kingdomtower', 'eiffeltower'].includes(it.spec.kind)) {
+    if (['tower', 'landmark', 'cantontower', 'shanghai', 'orientalpearl', 'burjkhalifa', 'tokyoskytree', 'taipei101', 'petronas', 'onewtc', 'kingdomtower', 'eiffeltower', 'pingan', 'kk100', 'huarun', 'diwang'].includes(it.spec.kind)) {
       const nm = it.name || it.spec.name;
       names.push(nm, '高楼', '摩天楼', '观景台', '大厦', 'tower', nm.toLowerCase());
       if (it.spec.kind === 'landmark') {
@@ -75,6 +81,18 @@ export function buildPlaces(ctx) {
       if (it.spec.kind === 'eiffeltower') {
         names.push('埃菲尔铁塔', '埃菲尔', '铁塔', '艾菲尔铁塔', 'eiffel tower', 'eiffeltower', 'eiffel', '巴黎', '法国', '330', '330米', '276米', '57米', '115米');
       }
+      if (it.spec.kind === 'pingan') {
+        names.push('平安金融中心', '平安大厦', '平安', '深圳第一高楼', 'pingan', 'ping an finance centre', '599', '599米', '547米');
+      }
+      if (it.spec.kind === 'kk100') {
+        names.push('京基100', '京基', 'kk100', 'kingkey100', '441.6', '441米');
+      }
+      if (it.spec.kind === 'huarun') {
+        names.push('华润大厦', '春笋', '华润', 'huarun', 'china resources', '392.5');
+      }
+      if (it.spec.kind === 'diwang') {
+        names.push('地王大厦', '地王', 'diwang', '384', '384米');
+      }
       add(`interior-${i}`, nm, names, it.door.x, it.door.z, 'building', 16);
       // 地铁也以这些高楼为站点：「广州塔地铁站」「双子塔站」等。
       const stationNames = [`${nm}地铁站`, `${nm}站`, `地铁${nm}`, `${nm}地铁`];
@@ -82,6 +100,7 @@ export function buildPlaces(ctx) {
       if (it.spec.kind === 'shanghai') stationNames.push('上海中心地铁站');
       if (it.spec.kind === 'petronas') stationNames.push('双子塔地铁站', '地铁双子塔');
       if (it.spec.kind === 'kingdomtower') stationNames.push('国王塔地铁站', '地铁国王塔');
+      if (it.spec.kind === 'pingan') stationNames.push('平安地铁站', '深圳地铁站');
       // 权重低于大楼本身：搜索「上海中心」仍优先返回大楼，而不是地铁站。
       add(`metro-${i}`, `${nm}地铁站`, stationNames, it.door.x, it.door.z + 8, 'metro', 8);
     } else {
@@ -95,6 +114,9 @@ export function buildPlaces(ctx) {
   add('metro-airport-satellite', '山后城机场地铁站',
     ['山后城机场站', '山后城机场地铁站', '地铁山后城机场'],
     -155, WORLD.airfield2.z + 42, 'metro', 8);
+  add('metro-airport-shenzhen', '深圳机场地铁站',
+    ['深圳机场站', '深圳机场地铁站', '地铁深圳机场', '宝安机场地铁站'],
+    WORLD.airfield3.x0 - 5, WORLD.airfield3.z + 42, 'metro', 8);
 
   // 每个街道交叉口都可以作为目的地：「第5大道与第12街路口」。
   const L = layout.roadLines;
@@ -215,6 +237,40 @@ export function buildRoadGraph(ctx) {
   link(txFrom, txStart, txTo, af2.z);
   link(txTo, af2.z, af2.start.x, af2.z);
   link(af2.start.x, af2.z, af2.x1 - 30, af2.z);
+
+  // ---- 深圳市中心：从山后城东缘沿连接干道进入深圳街区网格，跨深圳河的桥
+  // 把东西两半接通，再从深圳北缘接到深圳机场滑行道。
+  const SZ = WORLD.shenzhen;
+  const pitch3 = SZ.block + SZ.road;
+  const total3 = SZ.blocks * pitch3 + SZ.road;
+  const start3 = -total3 / 2;
+  const L3x = [], L3z = [];
+  for (let i = 0; i <= SZ.blocks; i++) {
+    L3x.push(SZ.cx + start3 + SZ.road / 2 + i * pitch3);
+    L3z.push(SZ.cz + start3 + SZ.road / 2 + i * pitch3);
+  }
+  for (let i = 0; i < L3x.length; i++) {
+    for (let j = 0; j < L3z.length; j++) {
+      // 跨河段只有在桥所在的横向道路（每条 L3z）上连通。
+      if (i > 0) link(L3x[i - 1], L3z[j], L3x[i], L3z[j]);
+      if (j > 0) link(L3x[i], L3z[j - 1], L3x[i], L3z[j]);
+    }
+  }
+  // 山后城东南角 -> 深圳西缘：一条跨越两城间开阔地的连接干道。
+  const c2JoinZ = L3z[Math.floor(SZ.blocks / 2)];
+  link(c2EastX, c2SouthZ, L3x[0], c2JoinZ);
+  link(L3x[0], c2JoinZ, L3x[1], c2JoinZ);
+  // 深圳北缘 -> 深圳机场滑行道。
+  const szNorthZ = L3z[0];
+  const szNorthX = nearestLine(L3x, WORLD.airfield3.x0 - 52);
+  const t3From = WORLD.airfield3.x0 - 52, t3Start = WORLD.airfield3.taxiStartZ, t3To = WORLD.airfield3.x0 + 26;
+  link(szNorthX, szNorthZ, t3From, t3Start);
+  link(t3From, t3Start, t3To, WORLD.airfield3.z);
+  const af3 = airfields[2];
+  if (af3) {
+    link(t3To, WORLD.airfield3.z, af3.start.x, WORLD.airfield3.z);
+    link(af3.start.x, WORLD.airfield3.z, af3.x1 - 30, WORLD.airfield3.z);
+  }
 
   return nodes;
 }

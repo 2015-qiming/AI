@@ -13,6 +13,17 @@ import { WORLD } from './world.js';
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (a, b, l, dt) => THREE.MathUtils.damp(a, b, l, dt);
+
+// 真实机场进近参数（沿跑道方向的局部坐标，跑道航向 = dest.yaw）：
+// 先截获跑道延长线并下降到五边高度，再沿下滑道稳定进近，
+// 到近地时拉平抬机头，接地后沿跑道滑跑到停机点。
+const AP = {
+  captureBack: 1000,   // 截获点距停机点（跑道延长线上，米）
+  touchdownBack: 60,   // 接地点距停机点（米），保证落在跑道内
+  glideLen: 940,       // 下滑道长度 = captureBack - touchdownBack
+  glideY: 68,          // 五边截获高度（米），约 4° 下滑角
+  flareDist: 230,      // 距接地点这一距离内开始拉平（米）
+};
 // 角度插值走最短弧，避免π附近反转绕远路
 function dampAngle(a, b, l, dt) {
   let diff = (b - a) % TAU;
@@ -36,6 +47,31 @@ export const ROUTES = [
     fare: 120, cruiseY: 430,
     origin: { x: -220, z: WORLD.airfield2.z, yaw: Math.PI / 2 },
     dest: { x: -248, z: WORLD.airfield1Z, yaw: Math.PI / 2 },
+  },
+  // 深圳机场（第三机场）：与主城、山后城对开，跨越山后城东侧城区。
+  {
+    id: 'A2S', from: '主城机场', to: '深圳机场', fromCode: 'NDX', toCode: 'SZX',
+    fare: 160, cruiseY: 460,
+    origin: { x: -248, z: WORLD.airfield1Z, yaw: Math.PI / 2 },
+    dest: { x: WORLD.airfield3.x1 - 80, z: WORLD.airfield3.z, yaw: Math.PI / 2 },
+  },
+  {
+    id: 'S2A', from: '深圳机场', to: '主城机场', fromCode: 'SZX', toCode: 'NDX',
+    fare: 160, cruiseY: 460,
+    origin: { x: WORLD.airfield3.x1 - 80, z: WORLD.airfield3.z, yaw: Math.PI / 2 },
+    dest: { x: -248, z: WORLD.airfield1Z, yaw: Math.PI / 2 },
+  },
+  {
+    id: 'B2S', from: '山后城机场', to: '深圳机场', fromCode: 'SKY', toCode: 'SZX',
+    fare: 90, cruiseY: 440,
+    origin: { x: -220, z: WORLD.airfield2.z, yaw: Math.PI / 2 },
+    dest: { x: WORLD.airfield3.x1 - 80, z: WORLD.airfield3.z, yaw: Math.PI / 2 },
+  },
+  {
+    id: 'S2B', from: '深圳机场', to: '山后城机场', fromCode: 'SZX', toCode: 'SKY',
+    fare: 90, cruiseY: 440,
+    origin: { x: WORLD.airfield3.x1 - 80, z: WORLD.airfield3.z, yaw: Math.PI / 2 },
+    dest: { x: -220, z: WORLD.airfield2.z, yaw: Math.PI / 2 },
   },
 ];
 
@@ -112,6 +148,7 @@ export class FlightSystem {
     const a = WORLD.airfield1Z, b = WORLD.airfield2.z;
     this.counters.push(buildCounter(this.scene, -150, a + 34, '主城机场 · 售票处'));
     this.counters.push(buildCounter(this.scene, -130, b + 34, '山后城机场 · 售票处'));
+    this.counters.push(buildCounter(this.scene, WORLD.airfield3.x0 + 20, WORLD.airfield3.z + 34, '深圳机场 · 售票处'));
   }
 
   // 找出玩家附近的柜台（range 米内）
@@ -315,31 +352,83 @@ export class FlightSystem {
         advance(a.yaw, speed);
         a.position.y = damp(a.position.y, r.cruiseY, 1.4, dt);
         a.pitch = damp(a.pitch, 0, 3, dt);
-        if (atDest() < 520) { f.phase = 'descend'; f.timer = 0; }
+        if (atDest() < 1100) { f.phase = 'descend'; f.timer = 0; }
         break;
       }
       case 'descend': {
-        const remain = Math.max(1, atDest());
-        speed = THREE.MathUtils.damp(a.speed || 88, 48, 0.6, dt);
-        const want = Math.atan2(d.x - a.position.x, d.z - a.position.z);
-        a.yaw = dampAngle(a.yaw, want, 1.8, dt);
+        // 第五边截获：转向跑道延长线的进场点，下降到五边高度 115m。
+        // 进近航向与起飞方向一致（d.yaw ≈ π/2，沿 +X），接地点在停机点后方。
+        speed = THREE.MathUtils.damp(a.speed || 88, 56, 0.8, dt);
+        const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+        const capX = d.x - fx * AP.captureBack, capZ = d.z - fz * AP.captureBack;
+        const want = Math.atan2(capX - a.position.x, capZ - a.position.z);
+        a.yaw = dampAngle(a.yaw, want, 1.6, dt);
         advance(a.yaw, speed);
-        // 越接近机场越低，最后对齐跑道 12 米高度
-        a.position.y = damp(a.position.y, clamp((remain / 520) * 160, 12, r.cruiseY), 1.3, dt);
-        a.pitch = damp(a.pitch, -0.06, 2.4, dt);
-        if (remain < 40 && a.position.y < 20) { f.phase = 'land'; f.timer = 0; }
+        a.position.y = damp(a.position.y, AP.glideY, 1.1, dt);
+        a.pitch = damp(a.pitch, -0.07, 2.4, dt);
+        if (Math.hypot(capX - a.position.x, capZ - a.position.z) < 70 && a.position.y < AP.glideY + 16) {
+          f.phase = 'final'; f.timer = 0;
+        }
+        break;
+      }
+      case 'final': {
+        // 五边最后进近：沿跑道航向飞行，横向修正把机身压到跑道中线，
+        // 高度沿下滑道线性降低（glideY / glideLen）。
+        // 进近 forward = (fx, fz) = (sin yaw, cos yaw)，yaw=π/2 时朝 +X。
+        speed = THREE.MathUtils.damp(a.speed || 56, 44, 1.0, dt);
+        const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+        // 接地点 td：停机点沿 -forward 退 touchdownBack 米。
+        const tdX = d.x - fx * AP.touchdownBack, tdZ = d.z - fz * AP.touchdownBack;
+        // 沿 forward 距接地点的剩余投影（未到接地点为正）。
+        // 飞机从截获点(西)朝 +X 飞向接地点(东)，故用 (td - pos)·forward。
+        const remain = (tdX - a.position.x) * fx + (tdZ - a.position.z) * fz;
+        // 横向偏差：跑道中线为过 (d.x,d.z) 沿 forward 的直线；
+        // 右法向 = (fz, -fx)，偏差 = (p - d)·right（右侧为正）。
+        const cross = (a.position.x - d.x) * fz - (a.position.z - d.z) * fx;
+        // 右偏(cross>0)需向左修：yaw 朝 d.yaw - corr 调整。
+        const corr = clamp(cross / 260, -0.22, 0.22);
+        a.yaw = dampAngle(a.yaw, d.yaw - corr, 2.8, dt);
+        advance(a.yaw, speed);
+        const glide = clamp(remain / AP.glideLen, 0, 1) * AP.glideY;
+        a.position.y = damp(a.position.y, glide, 3.0, dt);
+        a.pitch = damp(a.pitch, -0.05, 2.6, dt);
+        if (remain < AP.flareDist || a.position.y < 6) { f.phase = 'flare'; f.timer = 0; }
+        break;
+      }
+      case 'flare': {
+        // 拉平：收油门减速、抬头，沿一条平缓的接地斜坡下降，
+        // 让主轮在接地点附近以接近水平的姿态轻柔接地。
+        speed = THREE.MathUtils.damp(a.speed || 44, 38, 1.2, dt);
+        const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+        const tdX = d.x - fx * AP.touchdownBack, tdZ = d.z - fz * AP.touchdownBack;
+        const remain = (tdX - a.position.x) * fx + (tdZ - a.position.z) * fz;
+        const cross = (a.position.x - d.x) * fz - (a.position.z - d.z) * fx;
+        const corr = clamp(cross / 260, -0.2, 0.2);
+        a.yaw = dampAngle(a.yaw, d.yaw - corr, 3.0, dt);
+        advance(a.yaw, speed);
+        // 接地斜坡：flareDist 处为下滑道高度，接地点降为 0。
+        const flareH = (AP.flareDist / AP.glideLen) * AP.glideY;
+        const target = clamp(remain / AP.flareDist, 0, 1) * flareH;
+        a.position.y = damp(a.position.y, target, 3.5, dt);
+        a.pitch = damp(a.pitch, 0.14, 3.2, dt);
+        if (a.position.y <= 0.4 || remain <= 0 || f.timer > 10) {
+          a.position.y = 0;
+          a.onGround = true;
+          f.phase = 'land'; f.timer = 0;
+        }
         break;
       }
       case 'land': {
-        const remain = Math.max(1, atDest());
-        speed = THREE.MathUtils.damp(a.speed || 48, 10, 1.3, dt);
-        const want = Math.atan2(d.x - a.position.x, d.z - a.position.z);
-        a.yaw = dampAngle(a.yaw, want, 2, dt);
-        a.position.y = Math.max(0, damp(a.position.y, 0, 4, dt) - 4 * dt);
+        // 着陆滑跑：沿跑道向停机点减速，机头缓缓放下，最后精确停靠。
+        speed = THREE.MathUtils.damp(a.speed || 38, 6, 0.9, dt);
+        a.yaw = dampAngle(a.yaw, d.yaw, 3.4, dt);
+        a.position.y = 0;
+        const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+        const remain = Math.max(0, (d.x - a.position.x) * fx + (d.z - a.position.z) * fz);
         advance(a.yaw, Math.min(speed, remain / Math.max(dt, 0.001)));
-        a.pitch = damp(a.pitch, 0, 4, dt);
-        a.onGround = a.position.y < 0.25;
-        if (remain < 6 || f.timer > 12) {
+        a.pitch = damp(a.pitch, 0, 3.4, dt);
+        a.onGround = true;
+        if (remain < 2 || f.timer > 16) {
           a.position.set(d.x, 0, d.z);
           a.yaw = d.yaw;
           a.pitch = 0;
@@ -364,8 +453,9 @@ export class FlightSystem {
       }
     }
 
-    // 让 Aircraft 的模型变换与自定义位置一致
-    a.speed = Math.max(a.speed || 0, speed);
+    // 让 Aircraft 的模型变换与自定义位置一致。
+    // 直接赋值当前速度，HUD 与轮子动画才能如实反映减速/停车。
+    a.speed = speed;
     a.group.position.copy(a.position);
     a.group.rotation.set(-a.pitch, a.yaw, -a.roll, 'YXZ');
   }

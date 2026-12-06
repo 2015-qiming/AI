@@ -97,7 +97,7 @@ const lights = await ev(`(() => { const g = window.__GAME__;
       distances: a.lights.map((l) => l.distance) };
   }); })()`);
 console.log('  lights:', JSON.stringify(lights));
-check('both airfields have real point lights', lights.length === 2 && lights.every((a) => a.point >= 6 && a.source === a.point),
+check('all three airfields have real point lights', lights.length === 3 && lights.every((a) => a.point >= 6 && a.source === a.point),
   lights.map((a) => `${a.name}:${a.point}`).join(', '));
 check('runway floodlight masts and lamp heads exist', lights.every((a) => a.masts >= 10 && a.emissive > 20),
   lights.map((a) => `${a.name}:${a.masts}masts/${a.emissive}lamps`).join(', '));

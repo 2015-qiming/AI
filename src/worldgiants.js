@@ -60,6 +60,39 @@ export const WORLD_GIANT_CONFIGS = {
     colors: { wall: 0x5c5f63, facade: 0x8c8580, facadeAlt: 0x77706c,
       metal: 0x9a8c7e, glow: 0xffd88a, accent: 0xffc46b, sign: '330 m · 3 层观景台' },
   },
+  // ---- 深圳 1:1 地标：真实高度与地上层数。
+  pingan: {
+    // 平安金融中心：599 米，115 层，547 米观光层（Free Sky）。
+    name: '平安金融中心', kind: 'pingan', flag: 'isPingAn',
+    height: 599, bodyHeight: 547, floors: 115, footprint: 90,
+    observations: [547],
+    colors: { wall: 0x7d91a6, facade: 0xbcd2e4, facadeAlt: 0x9dbbcf,
+      metal: 0xe2edf5, glow: 0x7ef0ff, accent: 0x4fd0ff, sign: '599 m · 115 层 · 深圳第一高楼' },
+  },
+  kk100: {
+    // 京基100：441.6 米，98 层，顶部 431 米观景层。
+    name: '京基100', kind: 'kk100', flag: 'isKK100',
+    height: 441.6, bodyHeight: 431, floors: 98, footprint: 82,
+    observations: [431],
+    colors: { wall: 0x6d8296, facade: 0xa9c6dc, facadeAlt: 0x8faec5,
+      metal: 0xdbe8f2, glow: 0x86e8ff, accent: 0x56ccff, sign: '441.6 m · 98 层' },
+  },
+  huarun: {
+    // 华润大厦「春笋」：392.5 米，66 层，锥形收分塔身。
+    name: '华润大厦', kind: 'huarun', flag: 'isHuarun',
+    height: 392.5, bodyHeight: 392.5, floors: 66, footprint: 74,
+    observations: [392],
+    colors: { wall: 0x70879a, facade: 0xc3d9e8, facadeAlt: 0xa4c1d4,
+      metal: 0xe4eef5, glow: 0x8ff0ff, accent: 0x62d8ff, sign: '392.5 m · 66 层 · 春笋' },
+  },
+  diwang: {
+    // 地王大厦：384 米，69 层，双塔尖顶。
+    name: '地王大厦', kind: 'diwang', flag: 'isDiwang',
+    height: 384, bodyHeight: 384, floors: 69, footprint: 72,
+    observations: [384],
+    colors: { wall: 0x74889b, facade: 0xb2cada, facadeAlt: 0x95b2c6,
+      metal: 0xdfeaf2, glow: 0x82e8ff, accent: 0x52cfff, sign: '384 m · 69 层' },
+  },
 };
 
 // 真实观景层高度（如埃菲尔铁塔 57/115/276 米），普通高楼按楼层均分。
@@ -131,10 +164,12 @@ export function worldGiantRadiusAt(shape, y) {
   const t = Math.max(0, Math.min(1, y / cfg.bodyHeight));
   const base = shape === 'petronas' ? 21 : shape === 'onewtc' ? 34
     : shape === 'taipei101' ? 26 : shape === 'kingdomtower' ? 30
-    : shape === 'eiffeltower' ? 46 : 24;
+    : shape === 'eiffeltower' ? 46 : shape === 'pingan' ? 30
+    : shape === 'kk100' ? 27 : shape === 'huarun' ? 25 : shape === 'diwang' ? 24 : 24;
   const top = shape === 'petronas' ? 9 : shape === 'onewtc' ? 17
     : shape === 'taipei101' ? 12 : shape === 'kingdomtower' ? 8
-    : shape === 'eiffeltower' ? 4 : 5;
+    : shape === 'eiffeltower' ? 4 : shape === 'pingan' ? 8
+    : shape === 'kk100' ? 7 : shape === 'huarun' ? 3 : shape === 'diwang' ? 6 : 5;
   return base * (1 - t) + top * t;
 }
 
@@ -422,6 +457,82 @@ function buildEiffelTower(group, cx, cz, cfg, M) {
   flush(glowBars, M.glow);
 }
 
+// 通用渐收塔身：把 body 分成 segs 段逐段收分，用交替幕墙表现楼层带。
+function taperedShaft(group, cx, cz, body, segs, r0, r1, sides, M, rot = 0) {
+  const sh = body / segs;
+  for (let i = 0; i < segs; i++) {
+    const a = r0 + (r1 - r0) * (i / segs);
+    const b = r0 + (r1 - r0) * ((i + 1) / segs);
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(b, a, sh + 0.15, sides),
+      i % 2 ? M.facade : M.facadeAlt);
+    seg.rotation.y = rot;
+    seg.position.set(cx, (i + 0.5) * sh, cz);
+    group.add(seg);
+  }
+}
+
+// 平安金融中心：八边形 Geoffrey Hutton 收分塔身，顶部 547 米观光层与尖塔。
+function buildPingAn(group, cx, cz, cfg, M) {
+  const body = cfg.bodyHeight;
+  taperedShaft(group, cx, cz, body, 20, 30, 8, 8, M, Math.PI / 8);
+  for (let y = 40; y < body; y += 46) ring(group, cx, cz, y, 30 - (30 - 8) * (y / body) + 0.5, M.glow, 0.3, 32);
+  ring(group, cx, cz, body, 9, M.accent, 0.7, 40);
+  signBoard(group, cx, cz, body - 12, 12, '平安金融中心', '547 m · Free Sky 观光层', M);
+  spire(group, cx, cz, body, cfg.height, 5, 0.3, M.metal);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+}
+
+// 京基100：方形收分塔身 + 顶部玻璃观光冠 + 尖塔。
+function buildKK100(group, cx, cz, cfg, M) {
+  const body = cfg.bodyHeight;
+  taperedShaft(group, cx, cz, body - 22, 16, 27, 12, 4, M, Math.PI / 4);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(8, 13, 24, 4), M.glass);
+  crown.rotation.y = Math.PI / 4;
+  crown.position.set(cx, body - 10, cz);
+  group.add(crown);
+  ring(group, cx, cz, body - 22, 13, M.glow, 0.5, 32);
+  signBoard(group, cx, cz, body - 46, 15, '京基100', '441.6 m · 98 层', M);
+  spire(group, cx, cz, body, cfg.height, 3, 0.25, M.metal);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+}
+
+// 华润大厦「春笋」：圆锥形连续收分，竹节式环带，顶部尖顶。
+function buildHuarun(group, cx, cz, cfg, M) {
+  const body = cfg.bodyHeight;
+  taperedShaft(group, cx, cz, body, 22, 25, 2.5, 20, M);
+  for (let y = 30; y < body - 10; y += 34) {
+    const r = 25 - (25 - 2.5) * (y / body) + 0.4;
+    ring(group, cx, cz, y, r, y % 68 < 34 ? M.glow : M.metal, 0.45, 36);
+  }
+  ring(group, cx, cz, body - 6, 3.4, M.accent, 0.6, 32);
+  signBoard(group, cx, cz, body - 40, 14, '华润大厦', '392.5 m · 春笋', M);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+}
+
+// 地王大厦：细长八角塔身，标志性的双尖顶桅杆。
+function buildDiwang(group, cx, cz, cfg, M) {
+  const body = cfg.bodyHeight - 30;
+  taperedShaft(group, cx, cz, body, 14, 24, 14, 8, M, Math.PI / 8);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(14, 15, 20, 8), M.glass);
+  crown.rotation.y = Math.PI / 8;
+  crown.position.set(cx, body + 10, cz);
+  group.add(crown);
+  ring(group, cx, cz, body + 20, 14, M.glow, 0.5, 32);
+  signBoard(group, cx, cz, body - 30, 16, '地王大厦', '384 m · 69 层', M);
+  // 双尖顶：中央主桅 + 后侧副桅，呼应实际轮廓。
+  spire(group, cx, cz, body + 20, cfg.height, 3, 0.28, M.metal);
+  spire(group, cx, cz - 9, body + 20, cfg.height - 26, 1.4, 0.2, M.metal);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), M.red);
+  beacon.position.set(cx, cfg.height, cz);
+  group.add(beacon);
+}
+
 function buildExterior(group, spec, cfg, M) {
   const cx = (spec.x0 + spec.x1) / 2, cz = (spec.z0 + spec.z1) / 2;
   switch (spec.shape) {
@@ -431,6 +542,10 @@ function buildExterior(group, spec, cfg, M) {
     case 'onewtc': buildOneWTC(group, cx, cz, cfg, M); break;
     case 'kingdomtower': buildKingdomTower(group, cx, cz, cfg, M); break;
     case 'eiffeltower': buildEiffelTower(group, cx, cz, cfg, M); break;
+    case 'pingan': buildPingAn(group, cx, cz, cfg, M); break;
+    case 'kk100': buildKK100(group, cx, cz, cfg, M); break;
+    case 'huarun': buildHuarun(group, cx, cz, cfg, M); break;
+    case 'diwang': buildDiwang(group, cx, cz, cfg, M); break;
   }
 }
 

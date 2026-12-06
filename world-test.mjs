@@ -88,17 +88,18 @@ check('second city sits behind the mountain', c2.cz < mtn.z - 400, `cz=${c2.cz}`
 
 // --------------------------------------------------------------- 两个机场
 const afs = await ev(`(() => { const g = window.__GAME__;
-  return { count: g.airfields.length, z1: g.airfield.z, z2: g.airfield2.z,
+  return { count: g.airfields.length, z1: g.airfield.z, z2: g.airfield2.z, z3: g.airfield3?.z,
     planes: g.planes.length, fixed: g.planes.filter(p => !p.isHelicopter).length,
     homes: g.planes.filter(p => !p.isHelicopter).map(p => ({ x: p.home.x, z: p.home.z })),
     limit: g.planes[0].worldLimit }; })()`);
-check('two airfields exist', afs.count === 2, `z1=${afs.z1} z2=${afs.z2}`);
+check('three airfields exist', afs.count === 3, `z1=${afs.z1} z2=${afs.z2} z3=${afs.z3}`);
 check('second airfield behind second city', afs.z2 < c2.cz - 400, `z2=${afs.z2} cz=${c2.cz}`);
-check('four fixed-wing aircraft, two per airfield', afs.fixed === 4, `fixed=${afs.fixed} total=${afs.planes}`);
+check('third airfield next to Shenzhen', typeof afs.z3 === 'number' && afs.z3 < afs.z2, `z3=${afs.z3}`);
+check('six fixed-wing aircraft, two per airfield', afs.fixed === 6, `fixed=${afs.fixed} total=${afs.planes}`);
 const homeNear = (target) => afs.homes.filter(h => Math.abs(h.z - target) < 100).length;
-check('two fixed-wing planes at each airfield', homeNear(afs.z1) === 2 && homeNear(afs.z2) === 2,
-  `near1=${homeNear(afs.z1)} near2=${homeNear(afs.z2)}`);
-check('world limit reaches second airfield', afs.limit > Math.abs(afs.z2), `limit=${afs.limit} |z2|=${Math.abs(afs.z2)}`);
+check('two fixed-wing planes at each airfield', homeNear(afs.z1) === 2 && homeNear(afs.z2) === 2 && homeNear(afs.z3) === 2,
+  `near1=${homeNear(afs.z1)} near2=${homeNear(afs.z2)} near3=${homeNear(afs.z3)}`);
+check('world limit reaches third airfield', afs.limit > Math.abs(afs.z3), `limit=${afs.limit} |z3|=${Math.abs(afs.z3)}`);
 
 // --------------------------------------------------------------- 第二架飞机可上车
 const board2 = await ev(`(() => { const g = window.__GAME__, p = g.planes[2];

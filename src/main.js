@@ -31,6 +31,7 @@ import { planOneWTC, createOneWTC, wtcRadiusAt } from './onewtc.js';
 import { planKingdomTower, createKingdomTower, kingdomTowerRadiusAt } from './kingdomtower.js';
 import { planEiffelTower, createEiffelTower, eiffelTowerRadiusAt } from './eiffeltower.js';
 import { WORLD, createMountain, createSatelliteCity, satelliteBlockRects } from './world.js';
+import { createShenzhen, planShenzhenLandmarks, createShenzhenLandmark } from './shenzhen.js';
 import { Navigation } from './nav.js';
 import { GroundRoute } from './groundnav.js';
 import { RobberySystem } from './robbery.js';
@@ -211,6 +212,9 @@ export async function boot() {
   const eiffelSpecs = planEiffelTower(satelliteLayout, R,
     [...petronasSpecs, ...wtcSpecs, ...kingdomSpecs].map((s) => spreadZone(s, 24)),
     1, satelliteCenter);
+  // 深圳市中心：山后城以东的独立城区，四座 1:1 深圳地标分布在河两岸。
+  // 地标选址在深圳自己的街区网格上，避开河道与彼此。
+  const shenzhenSpecs = planShenzhenLandmarks(R, []);
   // 地铁站预留地块：每座高楼正门外 4~52 米留给站厅与站台，
   // 城市生成时这些地块不再盖普通建筑，避免出入口被墙堵死。
   const metroSpecs = [
@@ -271,7 +275,23 @@ export async function boot() {
     taxiFromX: WORLD.airfield2.x0 - 52, taxiStartZ: WORLD.airfield2.taxiStartZ,
     planeOffset: 80,
   });
-  const airfields = [airfield, airfield2];
+  // 深圳市中心：四座深圳地标 + 地铁站预留地块不生成普通楼房。
+  setProgress(0.68, '建造深圳市中心…');
+  await frame();
+  const shenzhenStationReserves = shenzhenSpecs.map(stationRect);
+  const shenzhenCity = createShenzhen(scene, [
+    ...shenzhenSpecs, ...shenzhenStationReserves,
+  ]);
+  for (const c of shenzhenCity.colliders) colliders.push(c);
+  const shenzhenLights = shenzhenCity.lights || [];
+  // 深圳机场：位于深圳市中心北缘，滑行道接回深圳路网。
+  const airfield3 = createAirfield(scene, layout, {
+    name: 'airfield-shenzhen',
+    z: WORLD.airfield3.z, x0: WORLD.airfield3.x0, x1: WORLD.airfield3.x1,
+    taxiFromX: WORLD.airfield3.x0 - 52, taxiStartZ: WORLD.airfield3.taxiStartZ,
+    planeOffset: 80,
+  });
+  const airfields = [airfield, airfield2, airfield3];
   // 两条跑道周围的真实点光源；强度随昼夜循环变化。
   const airfieldLights = airfields.flatMap((f) => f.lights || []);
 
@@ -291,6 +311,7 @@ export async function boot() {
     ...wtcSpecs.map((spec) => createOneWTC(scene, spec)),
     ...kingdomSpecs.map((spec) => createKingdomTower(scene, spec)),
     ...eiffelSpecs.map((spec) => createEiffelTower(scene, spec)),
+    ...shenzhenSpecs.map((spec) => createShenzhenLandmark(scene, spec)),
   ];
   // 所有展示建筑都带 isTower，以复用电梯 / 提示逻辑，
   // 但经典的 `towers` 列表必须仍是那 5 栋市中心高楼。
@@ -307,6 +328,10 @@ export async function boot() {
   const oneWTC = interiors.find((it) => it.isOneWTC) || null;
   const kingdomTower = interiors.find((it) => it.isKingdomTower) || null;
   const eiffelTower = interiors.find((it) => it.isEiffelTower) || null;
+  const pingAn = interiors.find((it) => it.isPingAn) || null;
+  const kk100 = interiors.find((it) => it.isKK100) || null;
+  const huarun = interiors.find((it) => it.isHuarun) || null;
+  const diwang = interiors.find((it) => it.isDiwang) || null;
 
   // 玩家是否站在建筑内，用于门口提示和切换
   // 当前碰撞集合
@@ -497,19 +522,29 @@ export async function boot() {
     roadSpot(5, 20), roadSpot(22, 6), roadSpot(20, 20), roadSpot(6, 6),
     { x: 0, z: -1245 }, { x: WORLD.city2.cx, z: WORLD.city2.cz },
     { x: 170, z: -2700 }, { x: 0, z: -3300 },
+    // 深圳市中心：河两岸与机场的乘客招手点。
+    { x: WORLD.shenzhen.cx - 110, z: WORLD.shenzhen.cz - 120 },
+    { x: WORLD.shenzhen.cx + 110, z: WORLD.shenzhen.cz + 120 },
+    { x: WORLD.shenzhen.cx + 110, z: WORLD.shenzhen.cz - 120 },
+    { x: WORLD.airfield3.x0 + 20, z: WORLD.airfield3.z + 34 },
   ]);
   for (const c of taxiSystem.spawnTaxis([
     { x: startX + 6, z: startZ - 10, yaw: Math.PI },
     { x: RL[10], z: RL[14], yaw: 0 },
     { x: RL[20], z: RL[10], yaw: Math.PI / 2 },
     { x: WORLD.city2.cx + 40, z: WORLD.city2.cz - 40, yaw: 0 },
+    // 深圳市中心运营的出租车。
+    { x: WORLD.shenzhen.cx + 120, z: WORLD.shenzhen.cz + 80, yaw: 0 },
+    { x: WORLD.shenzhen.cx - 160, z: WORLD.shenzhen.cz - 60, yaw: Math.PI / 2 },
   ], colliders)) cars.push(c);
-  taxiSystem.spawnCustomers(10);
+  taxiSystem.spawnCustomers(14);
 
-  // 山后城街区作为额外行人活动区：两座迁来的地标周边不再是空城。
+  // 山后城与深圳市中心各自作为独立行人活动区：两城都保留各自的人气，
+  // 不把街区合并成一池（合并会把山后城行人/市民摊薄到深圳街区上）。
   const satelliteRects = city2.blockRects || satelliteBlockRects();
-  const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ }, satelliteRects);
-  const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ }, satelliteRects);
+  const shenzhenRects = shenzhenCity.blockRects || [];
+  const traffic = new Traffic(scene, layout, colliders, cars, 10, { x: startX, z: startZ }, satelliteRects, shenzhenRects);
+  const npcMgr = new NPCManager(scene, layout, { x: startX, z: startZ }, satelliteRects, shenzhenRects);
 
   // ------------------------------------------------------------------ 警察
   // 警车加入共享的 `cars` 列表，因此车灯、射击
@@ -576,6 +611,13 @@ export async function boot() {
     }],
     ['airport_satellite', '山后城机场站', {
       name: '山后城机场 · 航站楼', door: { x: -155, z: WORLD.airfield2.z + 34 },
+    }],
+    ['pingan', '平安金融中心站', pingAn],
+    ['kk100', '京基100站', kk100],
+    ['huarun', '华润大厦站', huarun],
+    ['diwang', '地王大厦站', diwang],
+    ['airport_shenzhen', '深圳机场站', {
+      name: '深圳机场 · 航站楼', door: { x: WORLD.airfield3.x0 - 5, z: WORLD.airfield3.z + 34 },
     }],
   ].filter((entry) => entry[2]).map(([id, name, tower]) => ({
     id, name, towerName: tower.name,
@@ -2036,7 +2078,15 @@ export async function boot() {
     // 文本框获得焦点时，输入绝不能驱动角色。
     if (state.chatOpen || state.navOpen) return;
     if (e.code === 'KeyN') { openNav(); return; }
-    if (e.code === 'KeyT') { if (state.started) openRidePanel(); return; }
+    // C：打开打车（叫 AI 司机）面板。原 T 键已让给「设置早上7点」。
+    if (e.code === 'KeyC') { if (state.started) openRidePanel(); return; }
+    // T：把游戏内时间设为早上 7 点。
+    if (e.code === 'KeyT') {
+      if (!state.started) return;
+      state.time = 7.0;
+      hud.toast('时间已设为早上 7:00');
+      return;
+    }
     if (e.code === 'Escape' && nav.active) { cancelNav(); return; }
     if (e.code === 'Enter' || e.code === 'NumpadEnter') { openChat(); return; }
     if (e.code === 'KeyF') { if (state.started) tryToggleVehicle(); }
@@ -2051,9 +2101,15 @@ export async function boot() {
     if (e.code === 'Digit1') selectWeapon(0);
     if (e.code === 'Digit2') selectWeapon(1);
     if (e.code === 'Digit3') selectWeapon(2);
-    if (e.code === 'KeyT') {
-      state.time = state.time > 6 && state.time < 19 ? 23.0 : 12.0;
-      hud.toast(state.time > 19 ? '夜晚降临' : '白天');
+    // Z：把游戏内时间同步为电脑当前的真实时间（本地时区，精确到分钟）。
+    // 独立的按键，不与 T（打车）等其它功能冲突。
+    if (e.code === 'KeyZ') {
+      if (!state.started) return;
+      const now = new Date();
+      state.time = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      hud.toast(`时间已同步为现在 ${hh}:${mm}`);
     }
     if (e.code === 'Escape') { document.exitPointerLock && document.exitPointerLock(); }
   });
@@ -2422,8 +2478,8 @@ export async function boot() {
     for (const l of airfieldLights) {
       l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
     }
-    // 山后城路口路灯同样随昼夜亮起。
-    for (const l of city2Lights) {
+    // 山后城与深圳市中心的路口路灯同样随昼夜亮起。
+    for (const l of [...city2Lights, ...shenzhenLights]) {
       l.intensity = (l.userData.day || 0) + nightAmt * (l.userData.night || 0);
     }
 
@@ -2541,6 +2597,8 @@ export async function boot() {
   let frameCount = 0;
   let fpsWindowStart = performance.now();
   let fpsWindowFrames = 0;
+  let perfWindowStart = performance.now();
+  let perfWindowFrames = 0;
   let lowFpsWindows = 0;
   let highFpsWindows = 0;
 
@@ -2589,6 +2647,23 @@ export async function boot() {
         lowFpsWindows = 0; highFpsWindows = 0;
       }
       fpsWindowStart = nowMs; fpsWindowFrames = 0;
+    }
+
+    // 右上角帧数 / 延迟：500ms 真实墙钟窗口，不用被钳制的 dt，
+    // 这样掉帧时延迟数字也能如实反映出来。
+    perfWindowFrames++;
+    const perfSpan = nowMs - perfWindowStart;
+    if (perfSpan >= 500) {
+      const frames = perfWindowFrames;
+      const shownFps = Math.round(frames * 1000 / perfSpan);
+      const shownLatency = perfSpan / frames;
+      const fpsNode = el('fpsVal');
+      const msNode = el('msVal');
+      fpsNode.textContent = String(shownFps);
+      msNode.textContent = shownLatency.toFixed(1);
+      fpsNode.className = shownFps >= 50 ? 'good' : shownFps >= 30 ? 'mid' : 'bad';
+      msNode.className = shownLatency <= 20 ? 'good' : shownLatency <= 33 ? 'mid' : 'bad';
+      perfWindowStart = nowMs; perfWindowFrames = 0;
     }
 
     const paused = (state.paused && state.started) || state.navOpen;
@@ -2931,7 +3006,7 @@ export async function boot() {
         setPrompt(`地铁 ${t.id} · AI 司机 · ${label} · ${t.ticket ? `${t.ticket.from} → ${t.ticket.to}` : t.line.name}<br>${t.phase === 'arrived' ? '<kbd>F</kbd> 出站' : `下一站 ${next.name} · 已停 ${t.stops} 站`}`);
       } else if (state.mode === 'flying' && flightSystem.isOnFlight(state.currentCar)) {
         const f = flightSystem.activeFlight;
-        const phaseLabel = { boarding: '登机中', takeoff: '起飞', climb: '爬升', cruise: '巡航越山', descend: '进近', land: '着陆', arrived: '已抵达' }[f.phase] || f.phase;
+        const phaseLabel = { boarding: '登机中', takeoff: '起飞', climb: '爬升', cruise: '巡航越山', descend: '进场截获', final: '五边进近', flare: '拉平', land: '着陆滑跑', arrived: '已抵达' }[f.phase] || f.phase;
         setPrompt(`航班 ${f.id} · AI 机长驾驶 · ${phaseLabel} · ${f.route.fromCode} → ${f.route.toCode}<br>${f.phase === 'arrived' ? '<kbd>F</kbd> 下机' : `高度 ${Math.round(f.aircraft.position.y)} M · 请系好安全带`}`);
       } else if (state.mode === 'flying') {
         const p = state.currentCar;
@@ -3097,7 +3172,7 @@ export async function boot() {
   loop();
 
   // 供自动化测试使用的小型调试钩子
-  window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, mountain, city2, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
+  window.__GAME__ = { state, player, cars, planes, helicopters, helipads, airfield, airfields, airfield2, airfield3, mountain, city2, shenzhenCity, pingAn, kk100, huarun, diwang, shenzhenSpecs, WORLD, traffic, npcMgr, police, policeStation, policeStationSpec, cops, net, interiors, colliders, insideAny, nearDoor, nearBed, sleepInBed, WEAPONS, selectWeapon, currentWeapon, explodeAt, renderer, scene, camera, input, touch, hud, viewmodel, vmWeaponGroups, vmRig, vmCamera, vmScene, city, layout,
     nav, navMarker, groundRoute, openNav, closeNav, startNav, cancelNav, toggleHudNav,
     robbery, doRobbery, arrestPlayer, damagePlayer, reports, callPolice,
     kidnaps, doKidnap, doSilence, releaseHostage, spawnBlood,

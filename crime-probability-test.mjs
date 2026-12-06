@@ -76,8 +76,9 @@ check('犯罪比例接近 89.9%（容差 ±8%）', Math.abs(crimePct - 89.9) <= 
 check('抢劫与绑架均会出现', rob > 0 && kid > 0, `rob=${rob} kidnap=${kid}`);
 
 // ------------------------------------------------------- 浏览器端
-await send('Page.navigate', { url: SERVER });
-for (let i = 0; i < 60; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) break; }
+// 低画质模式启动更快；前面的 API 采样较久，给足加载时间避免误判。
+await send('Page.navigate', { url: SERVER + '?low=1' });
+for (let i = 0; i < 90; i++) { await sleep(1000); if (await ev('!!window.__GAME__')) break; }
 await ev(`(() => { const g = window.__GAME__; g.state.paused = false; g.state.time = 20;
   g.state.hp = 100; g.state.wanted = 0; g.state.cash = 500; g.state.mode = 'foot';
   document.getElementById('help').classList.remove('show'); })()`);
