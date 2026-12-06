@@ -54,6 +54,11 @@ export const SUBWAY_LINES = [
     id: 'X2', name: '深港快线 · 山后城↔深圳', color: 0xc79bff, fare: 45, speed: 34,
     stations: ['airport_satellite', 'pingan'], tunnel: true,
   },
+  {
+    id: 'x3', name: '城市快线 · 主城↔深圳', color: 0xc78bff, fare: 45, speed: 45,
+    stations: ['canton', 'airport_main', 'pingan', 'airport_shenzhen'], tunnel: true,
+  },
+
 ];
 
 const PASSENGER_NAMES = [
@@ -66,6 +71,7 @@ const PASSENGER_LINES = [
   '跨城线从山底下过去，太夸张了。', '到站记得叫我。', '今天人不多。',
   '窗外的灯真好看。', '我坐这趟车去看夜景。', '地铁准点，放心。',
   '地下站台比地面上凉快。', '等车的时候看了眼电梯口的站牌。',
+  '牛逼',
 ];
 
 // 全线都在地下：普通线路保持 -15.65m，城际快线靠近巨山时继续下潜到 -40m。
